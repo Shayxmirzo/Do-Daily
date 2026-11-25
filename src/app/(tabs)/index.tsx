@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { router, type Href } from 'expo-router'
+import { LinearGradient } from 'expo-linear-gradient'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppLogo } from '../../components/app-logo'
 import { useAuth } from '../../context/auth-context'
@@ -20,7 +21,6 @@ import { useUserProfile } from '../../context/user-profile-context'
 import type { TaskCategory, TaskPriority, TaskStatus } from '../../types/task'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-
 const MONTHS_RU = [
   'Январь',
   'Февраль',
@@ -219,10 +219,30 @@ function Index() {
   }
 
   const stats = [
-    { label: 'Всего', value: tasks.length, icon: 'apps-outline', color: '#6C5DD3' },
-    { label: 'Готово', value: completedTasks, icon: 'checkmark-circle', color: '#18A765' },
-    { label: 'Осталось', value: remainingTasks, icon: 'time-outline', color: '#D28A16' },
-    { label: 'Просрочено', value: overdueTasks, icon: 'alert-circle', color: '#D94B4B' },
+    {
+      label: 'Всего',
+      value: tasks.length,
+      icon: 'apps-outline',
+      colors: ['#7464E8', '#9B7CF6'],
+    },
+    {
+      label: 'Готово',
+      value: completedTasks,
+      icon: 'checkmark-circle',
+      colors: ['#16A878', '#54C99A'],
+    },
+    {
+      label: 'Осталось',
+      value: remainingTasks,
+      icon: 'time-outline',
+      colors: ['#E38A32', '#F6B65B'],
+    },
+    {
+      label: 'Просрочено',
+      value: overdueTasks,
+      icon: 'alert-circle',
+      colors: ['#D84D67', '#F17B82'],
+    },
   ] as const
 
   const userGreeting = profileLoading
@@ -273,33 +293,48 @@ function Index() {
           onPress={openDatePicker}
           style={styles.dateCard}
         >
-          <View style={styles.dateIconWrap}>
-            <Ionicons name="calendar-outline" size={24} color="#6C5DD3" />
-          </View>
-          <View style={styles.dateInfo}>
-            <Text style={styles.dateEyebrow}>
-              {isSelectedToday ? 'Сегодня' : 'Выбранная дата'}
-            </Text>
-            <Text style={styles.dateTitle}>{selectedDateLabel}</Text>
-            <Text style={styles.dateTime}>
-              {time.toLocaleTimeString('ru-RU', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </Text>
-          </View>
-          <Ionicons name="chevron-down" size={20} color="#898696" />
+          <LinearGradient
+            colors={['#594BC2', '#8069E8', '#9B7CF6']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.dateCardGradient}
+          >
+            <View style={styles.dateIconWrap}>
+              <Ionicons name="calendar-outline" size={24} color="#FFFFFF" />
+            </View>
+            <View style={styles.dateInfo}>
+              <Text style={styles.dateEyebrow}>
+                {isSelectedToday ? 'Сегодня' : 'Выбранная дата'}
+              </Text>
+              <Text style={styles.dateTitle}>{selectedDateLabel}</Text>
+              <Text style={styles.dateTime}>
+                {time.toLocaleTimeString('ru-RU', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </Text>
+            </View>
+            <Ionicons name="chevron-down" size={20} color="#FFFFFF" />
+          </LinearGradient>
         </Pressable>
 
         <View style={styles.statsRow}>
           {stats.map((stat) => (
-            <View key={stat.label} style={styles.statCard}>
-              <Ionicons name={stat.icon} size={21} color={stat.color} />
+            <LinearGradient
+              key={stat.label}
+              colors={stat.colors}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.statCard}
+            >
+              <View style={styles.statIconWrap}>
+                <Ionicons name={stat.icon} size={21} color="#FFFFFF" />
+              </View>
               <Text style={styles.statValue}>{stat.value}</Text>
               <Text numberOfLines={1} style={styles.statLabel}>
                 {stat.label}
               </Text>
-            </View>
+            </LinearGradient>
           ))}
         </View>
 
@@ -340,7 +375,13 @@ function Index() {
             const priorityColor = priorityColors[task.priority]
 
             return (
-              <View key={task.id} style={styles.taskCard}>
+              <View
+                key={task.id}
+                style={[
+                  styles.taskCard,
+                  { borderLeftColor: priorityColor.color },
+                ]}
+              >
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: task.status === 'completed' }}
@@ -510,22 +551,31 @@ function Index() {
                     onPress={() => selectDate(date, currentMonth)}
                     style={styles.calendarCell}
                   >
-                    <View
-                      style={[
-                        styles.dateCircle,
-                        isSelected && styles.dateCircleSelected,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dateText,
-                          !currentMonth && styles.dateTextFaded,
-                          isSelected && styles.dateTextSelected,
-                        ]}
+                    {isSelected ? (
+                      <LinearGradient
+                        colors={['#594BC2', '#8069E8']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={[styles.dateCircle, styles.dateCircleSelected]}
                       >
-                        {date.getDate()}
-                      </Text>
-                    </View>
+                        <Text
+                          style={[styles.dateText, styles.dateTextSelected]}
+                        >
+                          {date.getDate()}
+                        </Text>
+                      </LinearGradient>
+                    ) : (
+                      <View style={styles.dateCircle}>
+                        <Text
+                          style={[
+                            styles.dateText,
+                            !currentMonth && styles.dateTextFaded,
+                          ]}
+                        >
+                          {date.getDate()}
+                        </Text>
+                      </View>
+                    )}
                   </Pressable>
                 )
               })}
@@ -542,7 +592,7 @@ function Index() {
               <Pressable
                 accessibilityRole="button"
                 onPress={confirmDate}
-                style={styles.confirmButton}
+                style={[styles.confirmButton]}
               >
                 <Text style={styles.confirmButtonText}>Выбрать дату</Text>
               </Pressable>
@@ -562,9 +612,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAF9FE',
   },
   content: {
-    padding: 18,
+    padding: 16,
     paddingBottom: 100,
-    gap: 20,
+    gap: 18,
   },
   topBar: {
     flexDirection: 'row',
@@ -606,77 +656,92 @@ const styles = StyleSheet.create({
   },
   dateCard: {
     width: '100%',
-    minHeight: 82,
+    minHeight: 112,
+    borderRadius: 22,
+    overflow: 'hidden',
+    shadowColor: '#594BC2',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  dateCardGradient: {
+    flex: 1,
+    minHeight: 112,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 17,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#ECEAF3',
-    shadowColor: '#211B3A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.045,
-    shadowRadius: 6,
-    elevation: 2,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   dateIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F0ECFF',
+    backgroundColor: 'rgba(255,255,255,0.18)',
   },
   dateInfo: {
     flex: 1,
     gap: 2,
   },
   dateEyebrow: {
-    color: '#878394',
+    color: '#E4DEFF',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   dateTitle: {
-    color: '#292638',
-    fontSize: 15,
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: '800',
     textTransform: 'capitalize',
   },
   dateTime: {
-    color: '#777483',
+    color: '#E4DEFF',
     fontSize: 12,
     fontWeight: '500',
   },
   statsRow: {
     flexDirection: 'row',
-    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    columnGap: 10,
+    rowGap: 20,
   },
   statCard: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 88,
+    width: '40%',
+    flexGrow: 1,
+    minHeight: 122,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 20,
+    shadowColor: '#35266E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  statIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 3,
-    paddingVertical: 8,
-    borderRadius: 15,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#EFEDF5',
+    backgroundColor: 'rgba(255,255,255,0.2)',
   },
   statValue: {
-    color: '#292638',
-    fontSize: 16,
+    color: '#FFFFFF',
+    fontSize: 24,
     fontWeight: '800',
   },
   statLabel: {
-    color: '#858292',
-    fontSize: 9,
-    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
+    fontWeight: '700',
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -738,21 +803,23 @@ const styles = StyleSheet.create({
   taskCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#EFEDF5',
+    borderColor: '#F0EEF6',
+    borderLeftWidth: 4,
     shadowColor: '#211B3A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
+    shadowOpacity: 0.055,
+    shadowRadius: 8,
     elevation: 2,
   },
   taskInfo: {
     flex: 1,
-    gap: 5,
+    minWidth: 0,
+    gap: 6,
   },
   taskTitle: {
     color: '#292638',
@@ -886,7 +953,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dateCircleSelected: {
-    backgroundColor: '#6C5DD3',
+    borderRadius: 12,
   },
   dateText: {
     color: '#333',

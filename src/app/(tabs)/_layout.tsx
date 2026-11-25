@@ -2,10 +2,11 @@ import { Redirect, Tabs, type Href } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { ActivityIndicator, View } from 'react-native'
 import { useAuth } from '../../context/auth-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 function TabsLayout() {
   const { user, loading } = useAuth()
-
+  const insets = useSafeAreaInsets()
   if (loading) {
     return (
       <View
@@ -31,7 +32,7 @@ function TabsLayout() {
         tabBarActiveTintColor: '#6C5DD3',
         tabBarInactiveTintColor: '#8E91A4',
         tabBarStyle: {
-          backgroundColor: '#FFFFFF',
+          backgroundColor: '#F0EFF5',
           borderTopWidth: 1,
           borderTopColor: '#F0EFF5',
           elevation: 10,
@@ -39,8 +40,8 @@ function TabsLayout() {
           shadowOffset: { width: 0, height: -2 },
           shadowOpacity: 0.05,
           shadowRadius: 8,
-          height: 60,
-          paddingBottom: 8,
+          height: 60 + insets.bottom,
+          paddingBottom: insets.bottom,
           paddingTop: 8,
         },
         headerShown: false,

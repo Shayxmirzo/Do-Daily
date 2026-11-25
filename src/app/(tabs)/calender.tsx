@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   Pressable,
 } from 'react-native'
 import { useTasks } from '../../context/task-context'
-import type { TaskCategory } from '../../types/task'
+import type { TaskCategory, TaskPriority, TaskStatus } from '../../types/task'
 import { router, type Href } from 'expo-router'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -65,6 +66,21 @@ const CATEGORY_LABELS: Record<TaskCategory, string> = {
   health: 'Здоровье',
   study: 'Учёба',
   personal: 'Личное',
+}
+
+const PRIORITY_LABELS: Record<TaskPriority, string> = {
+  low: 'Низкий',
+  medium: 'Средний',
+  high: 'Высокий',
+}
+
+const PRIORITY_COLORS: Record<
+  TaskPriority,
+  { color: string; background: string }
+> = {
+  low: { color: '#18A765', background: '#E8F6EE' },
+  medium: { color: '#D28A16', background: '#FFF3D9' },
+  high: { color: '#D94B4B', background: '#FDECEC' },
 }
 
 function toDateKey(date: Date) {
@@ -126,7 +142,14 @@ function formatTaskSchedule(startAt: string, endAt: string) {
 }
 
 export default function CalendarScreen() {
-  const { tasks, loading, storageError, refreshTasks } = useTasks()
+  const {
+    tasks,
+    loading,
+    storageError,
+    updateTask,
+    deleteTask,
+    refreshTasks,
+  } = useTasks()
   const [selectedDate, setSelectedDate] = useState(() => new Date())
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const [refreshing, setRefreshing] = useState(false)
@@ -225,6 +248,39 @@ export default function CalendarScreen() {
   const selectDate = (date: Date) => {
     setSelectedDate(date)
     setVisibleMonth({ year: date.getFullYear(), month: date.getMonth() })
+  }
+
+  const handleUpdateStatus = async (id: string, status: TaskStatus) => {
+    try {
+      await updateTask(id, { status })
+    } catch (error) {
+      Alert.alert(
+        'Не удалось обновить задачу',
+        error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+      )
+    }
+  }
+
+  const handleDeleteTask = (id: string) => {
+    Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteTask(id)
+          } catch (error) {
+            Alert.alert(
+              'Не удалось удалить задачу',
+              error instanceof Error
+                ? error.message
+                : 'Произошла ошибка хранилища.',
+            )
+          }
+        },
+      },
+    ])
   }
 
   const selectedDateLabel = `${WEEKDAYS_RU[selectedDate.getDay()]}, ${selectedDate.getDate()} ${MONTHS_GENITIVE[selectedDate.getMonth()]}`
@@ -333,84 +389,113 @@ export default function CalendarScreen() {
           <Text style={styles.message}>На этот день задач нет</Text>
         ) : null}
         {!storageError &&
-          dayTasks.map((task) => (
-            <View
-              key={task.id}
-              style={[
-                styles.taskCard,
-                task.status === 'pending' &&
-                  Date.parse(task.endAt) < currentTime &&
-                  styles.taskCardOverdue,
-              ]}
-            >
-              <View style={styles.taskHeader}>
-                <Text style={styles.taskTitle}>{task.title}</Text>
-                <Text style={styles.taskTime} numberOfLines={2}>
-                  {formatTaskSchedule(task.startAt, task.endAt)}
-                </Text>
-              </View>
-              {task.status === 'pending' &&
-              Date.parse(task.endAt) < currentTime ? (
-                <View style={styles.overdueNotice}>
-                  <Ionicons name="alert-circle" size={17} color="#B42318" />
-                  <Text style={styles.overdueText}>
-                    Просрочено: срок истёк{' '}
-                    {new Date(task.endAt).toLocaleDateString('ru-RU', {
-                      day: 'numeric',
-                      month: 'long',
-                    })}
-                  </Text>
-                </View>
-              ) : null}
-              {task.description ? (
-                <Text style={styles.taskDescription}>{task.description}</Text>
-              ) : null}
-              <View style={styles.taskFooter}>
-                <Text
-                  style={[
-                    styles.taskCategory,
-                    { color: CATEGORY_COLORS[task.category] },
-                  ]}
-                >
-                  {CATEGORY_LABELS[task.category]}
-                </Text>
+          dayTasks.map((task) => {
+            const nextStatus =
+              task.status === 'pending' ? 'completed' : 'pending'
+            const priorityColor = PRIORITY_COLORS[task.priority]
+
+            return (
+              <View key={task.id} style={styles.taskCard}>
                 <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Редактировать задачу ${task.title}`}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/create-task',
-                      params: { taskId: task.id },
-                    } as Href)
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: task.status === 'completed' }}
+                  accessibilityLabel={
+                    task.status === 'completed'
+                      ? `Вернуть задачу ${task.title} в активные`
+                      : `Отметить задачу ${task.title} выполненной`
                   }
+                  onPress={() => handleUpdateStatus(task.id, nextStatus)}
                   hitSlop={8}
-                  style={styles.editTaskButton}
                 >
-                  <Ionicons name="create-outline" size={18} color="#6C5DD3" />
-                  <Text style={styles.editTaskText}>Изменить</Text>
+                  <Ionicons
+                    name={
+                      task.status === 'completed'
+                        ? 'checkmark-circle'
+                        : 'ellipse-outline'
+                    }
+                    size={24}
+                    color={task.status === 'completed' ? '#6C5DD3' : '#C9C7D1'}
+                  />
                 </Pressable>
+
+                <View style={styles.taskInfo}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.taskTitle,
+                      task.status === 'completed' && styles.taskTitleCompleted,
+                    ]}
+                  >
+                    {task.title}
+                  </Text>
+                  {task.description ? (
+                    <Text numberOfLines={1} style={styles.taskDescription}>
+                      {task.description}
+                    </Text>
+                  ) : null}
+                  <View style={styles.taskMetaRow}>
+                    <Text style={styles.taskTime}>
+                      {formatTaskSchedule(task.startAt, task.endAt)}
+                    </Text>
+                    <Text style={styles.metaSeparator}>·</Text>
+                    <Text style={styles.taskCategory}>
+                      {CATEGORY_LABELS[task.category]}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.taskSide}>
+                  <View
+                    style={[
+                      styles.priorityBadge,
+                      { backgroundColor: priorityColor.background },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.priorityText,
+                        { color: priorityColor.color },
+                      ]}
+                    >
+                      {PRIORITY_LABELS[task.priority]}
+                    </Text>
+                  </View>
+                  <View style={styles.taskActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Редактировать задачу ${task.title}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/create-task',
+                          params: { taskId: task.id },
+                        } as Href)
+                      }
+                      hitSlop={8}
+                    >
+                      <Ionicons name="create-outline" size={18} color="#6C5DD3" />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Удалить задачу ${task.title}`}
+                      onPress={() => handleDeleteTask(task.id)}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="trash-outline" size={18} color="#AAA7B1" />
+                    </Pressable>
+                  </View>
+                </View>
               </View>
-            </View>
-          ))}
+            )
+          })}
       </ScrollView>
       <Pressable
-  onPress={() => router.push('/create-task' as Href)}
-  style={{
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#A33CF2',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 5,
-    position: 'absolute',
-    bottom: 10,
-    right: 20,
-    zIndex: 20,
-  }}
->
-  <Ionicons name="add" size={36} color="#FFFFFF" />
-        </Pressable>
+        accessibilityRole="button"
+        accessibilityLabel="Добавить задачу"
+        onPress={() => router.push('/create-task' as Href)}
+        style={styles.addButton}
+      >
+        <Ionicons name="add" size={34} color="#FFFFFF" />
+      </Pressable>
     </View>
   )
 }
@@ -521,69 +606,91 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   taskCard: {
-    backgroundColor: 'white',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#EEEEEE',
-  },
-  taskCardOverdue: {
-    borderColor: '#F3B9B5',
-    backgroundColor: '#FFF9F8',
-  },
-  overdueNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
+    gap: 10,
+    padding: 12,
+    backgroundColor: 'white',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EFEDF5',
+    shadowColor: '#211B3A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    marginBottom: 10,
   },
-  overdueText: {
-    color: '#B42318',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  taskHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
+  taskInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
   },
   taskTitle: {
-    flex: 1,
-    fontSize: 15,
+    color: '#292638',
+    fontSize: 14,
     fontWeight: '700',
-    color: '#1a1a2e',
   },
-  taskTime: {
-    fontSize: 13,
-    color: '#777',
+  taskTitleCompleted: {
+    color: '#8C8995',
+    textDecorationLine: 'line-through',
   },
   taskDescription: {
-    marginTop: 8,
-    fontSize: 14,
-    color: '#777',
+    color: '#898692',
+    fontSize: 12,
+  },
+  taskMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  taskTime: {
+    color: '#6C5DD3',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  metaSeparator: {
+    color: '#B5B2BC',
+    fontSize: 12,
   },
   taskCategory: {
-    fontSize: 13,
+    color: '#777483',
+    fontSize: 12,
     fontWeight: '600',
   },
-  taskFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
+  taskSide: {
+    alignItems: 'flex-end',
+    gap: 4,
   },
-  editTaskButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 36,
+  priorityBadge: {
     paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9,
   },
-  editTaskText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6C5DD3',
+  priorityText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  taskActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  addButton: {
+    position: 'absolute',
+    right: 20,
+    bottom: 14,
+    width: 58,
+    height: 58,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#6C5DD3',
+    shadowColor: '#6C5DD3',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 6,
   },
 })
