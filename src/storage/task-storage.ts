@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { isTaskCategory } from '../constants/categories'
+import { isTaskCategory, isTaskScheduleType } from '../constants/categories'
 import type {
   NewTask,
   Task,
   TaskPriority,
+  TaskScheduleType,
   TaskStatus,
 } from '../types/task'
 
@@ -11,7 +12,10 @@ const tasksKeyPrefix = '@do-daily/tasks'
 const legacyTasksKey = 'tasks'
 const taskScopeMigrationKey = '@do-daily/task-scope-migration-v1'
 
-type StoredTask = Omit<Task, 'priority'> & { priority?: TaskPriority }
+type StoredTask = Omit<Task, 'priority' | 'scheduleType'> & {
+  priority?: TaskPriority
+  scheduleType?: TaskScheduleType
+}
 
 function getTasksKey(userId?: string | null): string {
   return userId
@@ -68,6 +72,11 @@ function isStoredTask(value: unknown): value is StoredTask {
     typeof task.description === 'string' &&
     isTaskCategory(task.category) &&
     (task.priority === undefined || isTaskPriority(task.priority)) &&
+    (task.scheduleType === undefined || isTaskScheduleType(task.scheduleType)) &&
+    (task.lastCompletedDate === undefined ||
+      task.lastCompletedDate === null ||
+      typeof task.lastCompletedDate === 'string') &&
+    (task.streak === undefined || typeof task.streak === 'number') &&
     typeof task.startAt === 'string' &&
     !Number.isNaN(Date.parse(task.startAt)) &&
     typeof task.endAt === 'string' &&
@@ -94,7 +103,13 @@ export async function loadTasks(userId?: string | null): Promise<Task[]> {
     throw new Error('Saved tasks could not be read because the stored data has an invalid format.')
   }
 
-  return parsed.map((task) => ({ ...task, priority: task.priority ?? 'medium' }))
+  return parsed.map((task) => ({
+    ...task,
+    priority: task.priority ?? 'medium',
+    scheduleType: task.scheduleType ?? 'once',
+    lastCompletedDate: task.lastCompletedDate ?? null,
+    streak: task.streak ?? 0,
+  }))
 }
 
 export async function saveTasks(
@@ -152,6 +167,9 @@ export async function deleteSavedTask(
 export function createTaskRecord(input: NewTask): Task {
   return {
     ...input,
+    scheduleType: input.scheduleType ?? 'once',
+    lastCompletedDate: input.lastCompletedDate ?? null,
+    streak: input.streak ?? 0,
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     status: 'pending',
   }

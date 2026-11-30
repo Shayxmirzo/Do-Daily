@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-
+import { Image } from 'expo-image'
+import type { ImagePickerAsset } from 'expo-image-picker'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -19,6 +21,13 @@ import { AppLogo } from '../../components/app-logo'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
+import {
+  deleteLocalAvatar,
+  pickAvatarFromGallery,
+  removeAvatarFromCloud,
+  saveAvatarLocally,
+  uploadAvatarToCloud,
+} from '../../services/avatar-storage'
 import type { UserProfile } from '../../storage/user-storage'
 import { router, type Href } from 'expo-router'
 
@@ -57,6 +66,12 @@ export default function ProfileScreen() {
   const [draftEmail, setDraftEmail] = useState('')
   const [draftBio, setDraftBio] = useState('')
   const [draftEmoji, setDraftEmoji] = useState('⚡')
+  const [draftAvatarPreview, setDraftAvatarPreview] = useState<string | null>(null)
+  const [pendingAvatarAsset, setPendingAvatarAsset] = useState<ImagePickerAsset | null>(null)
+  const [pendingRemoveAvatar, setPendingRemoveAvatar] = useState(false)
+  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false)
+
+  const activeAvatarSource = profile.avatarUri || profile.avatarUrl || null
 
   useEffect(() => {
     if (profileError) {
@@ -135,13 +150,16 @@ export default function ProfileScreen() {
 
   // Open edit modal and preload fields
   const handleOpenEdit = () => {
-    if (isProfileLoading || isSavingProfile) {
+    if (isProfileLoading || isSavingProfile || isUpdatingAvatar) {
       return
     }
     setDraftName(profile.name)
     setDraftEmail(profile.email)
     setDraftBio(profile.bio)
     setDraftEmoji(profile.avatarEmoji)
+    setDraftAvatarPreview(activeAvatarSource)
+    setPendingAvatarAsset(null)
+    setPendingRemoveAvatar(false)
     setIsEditModalOpen(true)
   }
 
@@ -151,35 +169,177 @@ export default function ProfileScreen() {
         return false
       }
 
-    profileSaveInProgressRef.current = true
-    setIsSavingProfile(true)
+      profileSaveInProgressRef.current = true
+      setIsSavingProfile(true)
+      try {
+        await saveProfile(updated)
+        return true
+      } catch (error) {
+        Alert.alert(
+          'Не удалось сохранить профиль',
+          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+        )
+        return false
+      } finally {
+        profileSaveInProgressRef.current = false
+        setIsSavingProfile(false)
+      }
+    },
+    [saveProfile],
+  )
+
+  const persistPickedAvatar = useCallback(
+    async (asset: ImagePickerAsset): Promise<{ avatarUri: string; avatarUrl: string | null }> => {
+      const localUri = await saveAvatarLocally(asset, user?.id)
+      let remoteUrl = profile.avatarUrl ?? null
+      if (user?.id) {
+        const uploadedUrl = await uploadAvatarToCloud({
+          userId: user.id,
+          localUri,
+          mimeType: asset.mimeType,
+          base64: asset.base64,
+        })
+        if (uploadedUrl) {
+          remoteUrl = uploadedUrl
+        }
+      }
+      return { avatarUri: localUri, avatarUrl: remoteUrl }
+    },
+    [profile.avatarUrl, user],
+  )
+
+  const handlePickAvatarImmediate = useCallback(async () => {
+    if (isProfileLoading || isSavingProfile || isUpdatingAvatar) {
+      return
+    }
     try {
-      await saveProfile(updated)
-      return true
+      const picked = await pickAvatarFromGallery()
+      if (picked.canceled) {
+        return
+      }
+      setIsUpdatingAvatar(true)
+      const { avatarUri, avatarUrl } = await persistPickedAvatar(picked.asset)
+      await saveProfileUpdate({
+        ...profile,
+        avatarUri,
+        avatarUrl,
+      })
     } catch (error) {
       Alert.alert(
-        'Не удалось сохранить профиль',
-        error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+        'Не удалось обновить фото',
+        error instanceof Error ? error.message : 'Ошибка при выборе изображения.',
       )
-      return false
     } finally {
-      profileSaveInProgressRef.current = false
-      setIsSavingProfile(false)
+      setIsUpdatingAvatar(false)
     }
-  }, [saveProfile])
+  }, [
+    isProfileLoading,
+    isSavingProfile,
+    isUpdatingAvatar,
+    persistPickedAvatar,
+    profile,
+    saveProfileUpdate,
+  ])
+
+  const handleRemoveAvatarImmediate = useCallback(async () => {
+    if (isProfileLoading || isSavingProfile || isUpdatingAvatar) {
+      return
+    }
+    setIsUpdatingAvatar(true)
+    try {
+      deleteLocalAvatar(user?.id)
+      if (user?.id) {
+        await removeAvatarFromCloud(user.id)
+      }
+      await saveProfileUpdate({
+        ...profile,
+        avatarUri: null,
+        avatarUrl: null,
+      })
+    } finally {
+      setIsUpdatingAvatar(false)
+    }
+  }, [isProfileLoading, isSavingProfile, isUpdatingAvatar, profile, saveProfileUpdate, user])
+
+  const handleAvatarPress = () => {
+    if (isProfileLoading || isSavingProfile || isUpdatingAvatar) {
+      return
+    }
+    if (!activeAvatarSource) {
+      void handlePickAvatarImmediate()
+      return
+    }
+    Alert.alert('Фото профиля', 'Выберите действие', [
+      { text: 'Выбрать из галереи', onPress: () => void handlePickAvatarImmediate() },
+      {
+        text: 'Удалить фото',
+        style: 'destructive',
+        onPress: () => void handleRemoveAvatarImmediate(),
+      },
+      { text: 'Отмена', style: 'cancel' },
+    ])
+  }
+
+  const handlePickDraftAvatar = async () => {
+    if (isSavingProfile) {
+      return
+    }
+    try {
+      const picked = await pickAvatarFromGallery()
+      if (picked.canceled) {
+        return
+      }
+      setDraftAvatarPreview(picked.asset.uri)
+      setPendingAvatarAsset(picked.asset)
+      setPendingRemoveAvatar(false)
+    } catch (error) {
+      Alert.alert(
+        'Не удалось открыть галерею',
+        error instanceof Error ? error.message : 'Проверьте разрешения приложения.',
+      )
+    }
+  }
 
   // Save updated profile
   const handleSaveProfile = async () => {
     const trimmedName = draftName.trim() || 'Пользователь'
-    const updated: UserProfile = {
-      ...profile,
-      name: trimmedName,
-      email: draftEmail.trim(),
-      bio: draftBio.trim(),
-      avatarEmoji: draftEmoji,
-    }
-    if (await saveProfileUpdate(updated)) {
-      setIsEditModalOpen(false)
+    let nextAvatarUri = profile.avatarUri ?? null
+    let nextAvatarUrl = profile.avatarUrl ?? null
+
+    setIsUpdatingAvatar(true)
+    try {
+      if (pendingAvatarAsset) {
+        const persisted = await persistPickedAvatar(pendingAvatarAsset)
+        nextAvatarUri = persisted.avatarUri
+        nextAvatarUrl = persisted.avatarUrl
+      } else if (pendingRemoveAvatar) {
+        deleteLocalAvatar(user?.id)
+        if (user?.id) {
+          await removeAvatarFromCloud(user.id)
+        }
+        nextAvatarUri = null
+        nextAvatarUrl = null
+      }
+
+      const updated: UserProfile = {
+        ...profile,
+        name: trimmedName,
+        email: draftEmail.trim(),
+        bio: draftBio.trim(),
+        avatarEmoji: draftEmoji,
+        avatarUri: nextAvatarUri,
+        avatarUrl: nextAvatarUrl,
+      }
+      if (await saveProfileUpdate(updated)) {
+        setIsEditModalOpen(false)
+      }
+    } catch (error) {
+      Alert.alert(
+        'Не удалось сохранить фото профиля',
+        error instanceof Error ? error.message : 'Произошла ошибка сохранения.',
+      )
+    } finally {
+      setIsUpdatingAvatar(false)
     }
   }
 
@@ -327,18 +487,34 @@ export default function ProfileScreen() {
       >
         {/* User Card Header */}
         <View style={styles.profileCard}>
-          <View style={styles.avatarWrap}>
-            <Text style={styles.avatarEmoji}>{profile.avatarEmoji}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Сменить эмодзи аватара"
-              onPress={handleOpenEdit}
-              disabled={isProfileLoading || isSavingProfile}
-              style={styles.avatarEditBadge}
-            >
-              <Ionicons name="pencil" size={14} color="#FFFFFF" />
-            </Pressable>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Изменить фото профиля"
+            onPress={handleAvatarPress}
+            disabled={isProfileLoading || isSavingProfile || isUpdatingAvatar}
+            style={styles.avatarWrap}
+          >
+            <View style={styles.avatarCircle}>
+              {activeAvatarSource ? (
+                <Image
+                  source={{ uri: activeAvatarSource }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                  transition={180}
+                />
+              ) : (
+                <Text style={styles.avatarEmoji}>{profile.avatarEmoji}</Text>
+              )}
+              {isUpdatingAvatar ? (
+                <View style={styles.avatarLoadingOverlay}>
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.avatarEditBadge}>
+              <Ionicons name="camera" size={14} color="#FFFFFF" />
+            </View>
+          </Pressable>
 
           <View style={styles.userInfoWrap}>
             <Text style={styles.userName}>{profile.name}</Text>
@@ -566,17 +742,6 @@ export default function ProfileScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => router.push('/onboarding' as Href)}
-            style={styles.actionRow}
-          >
-            <View style={styles.settingLeft}>
-              <Ionicons name="sparkles-outline" size={22} color="#6C5DD3" />
-              <Text style={styles.actionText}>Посмотреть онбординг</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
-          </Pressable>
-
-          <Pressable
             onPress={() => setIsAboutModalOpen(true)}
             style={styles.actionRow}
           >
@@ -638,8 +803,50 @@ export default function ProfileScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalBody}>
+              {/* Photo avatar selector */}
+              <Text style={styles.inputLabel}>Фото профиля</Text>
+              <View style={styles.photoPickerRow}>
+                <View style={styles.photoPreviewCircle}>
+                  {draftAvatarPreview ? (
+                    <Image
+                      source={{ uri: draftAvatarPreview }}
+                      style={styles.avatarImage}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <Text style={styles.photoPreviewEmoji}>{draftEmoji}</Text>
+                  )}
+                </View>
+                <View style={styles.photoActionsCol}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handlePickDraftAvatar}
+                    disabled={isSavingProfile || isUpdatingAvatar}
+                    style={styles.photoPickBtn}
+                  >
+                    <Ionicons name="images-outline" size={16} color="#FFFFFF" />
+                    <Text style={styles.photoPickBtnText}>Выбрать из галереи</Text>
+                  </Pressable>
+                  {draftAvatarPreview ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setDraftAvatarPreview(null)
+                        setPendingAvatarAsset(null)
+                        setPendingRemoveAvatar(true)
+                      }}
+                      disabled={isSavingProfile || isUpdatingAvatar}
+                      style={styles.photoRemoveBtn}
+                    >
+                      <Ionicons name="trash-outline" size={15} color="#D94B4B" />
+                      <Text style={styles.photoRemoveBtnText}>Убрать фото</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
               {/* Emoji avatar selector */}
-              <Text style={styles.inputLabel}>Выберите иконку профиля</Text>
+              <Text style={styles.inputLabel}>Или выберите иконку профиля</Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -711,9 +918,11 @@ export default function ProfileScreen() {
               <Pressable
                 onPress={handleSaveProfile}
                 style={styles.saveModalBtn}
-                disabled={isSavingProfile}
+                disabled={isSavingProfile || isUpdatingAvatar}
               >
-                <Text style={styles.saveModalBtnText}>Сохранить</Text>
+                <Text style={styles.saveModalBtnText}>
+                  {isSavingProfile || isUpdatingAvatar ? 'Сохранение…' : 'Сохранить'}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -780,14 +989,36 @@ const styles = StyleSheet.create({
   },
   avatarWrap: {
     position: 'relative',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarCircle: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
     backgroundColor: '#F0ECFF',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
     borderColor: '#ECEBF3',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(26, 20, 48, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarEmoji: {
     fontSize: 44,
@@ -796,9 +1027,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     right: 0,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#6C5DD3',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1127,6 +1358,64 @@ const styles = StyleSheet.create({
     color: '#4B4D5A',
     marginTop: 14,
     marginBottom: 6,
+  },
+  photoPickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: '#F8F7FC',
+    borderWidth: 1,
+    borderColor: '#ECEBF3',
+  },
+  photoPreviewCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#F0ECFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#E1DDF6',
+  },
+  photoPreviewEmoji: {
+    fontSize: 28,
+  },
+  photoActionsCol: {
+    flex: 1,
+    gap: 8,
+  },
+  photoPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#6C5DD3',
+  },
+  photoPickBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  photoRemoveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#FDECEC',
+  },
+  photoRemoveBtnText: {
+    color: '#D94B4B',
+    fontSize: 12,
+    fontWeight: '600',
   },
   emojiList: {
     flexDirection: 'row',

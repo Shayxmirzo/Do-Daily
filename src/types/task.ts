@@ -10,6 +10,8 @@ export type TaskCategory =
 
 export type TaskPriority = 'low' | 'medium' | 'high'
 
+export type TaskScheduleType = 'once' | 'daily' | 'habit'
+
 export type TaskStatus = 'pending' | 'completed' | 'failed'
 
 export type Task = {
@@ -18,9 +20,14 @@ export type Task = {
   description: string
   category: TaskCategory
   priority: TaskPriority
+  scheduleType: TaskScheduleType
+  lastCompletedDate?: string | null
+  streak?: number
   startAt: string
   endAt: string
   status: TaskStatus
 }
 
-export type NewTask = Omit<Task, 'id' | 'status'>
+export type NewTask = Omit<Task, 'id' | 'status' | 'scheduleType'> & {
+  scheduleType?: TaskScheduleType
+}

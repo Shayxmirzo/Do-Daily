@@ -7,6 +7,7 @@ const updateProfileSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   bio: z.string().max(300).optional(),
   avatar_emoji: z.string().max(10).optional(),
+  avatar_url: z.string().url().max(1000).nullable().optional(),
   daily_goal: z.number().int().min(1).max(50).optional(),
   notifications_enabled: z.boolean().optional(),
   sounds_enabled: z.boolean().optional(),

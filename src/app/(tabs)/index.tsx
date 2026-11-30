@@ -1,4 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { Image } from 'expo-image'
+import { LinearGradient } from 'expo-linear-gradient'
+import { router, type Href } from 'expo-router'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Modal,
@@ -10,16 +14,19 @@ import {
   Text,
   View,
 } from 'react-native'
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { router, type Href } from 'expo-router'
-import { LinearGradient } from 'expo-linear-gradient'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppLogo } from '../../components/app-logo'
+import { TaskCard } from '../../components/task-card'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
-import { TASK_CATEGORY_LABELS as categoryLabels } from '../../constants/categories'
-import type { TaskPriority, TaskStatus } from '../../types/task'
+import type { TaskStatus } from '../../types/task'
+import {
+  formatDaysCountRu,
+  getDayStreakSummary,
+  getTasksForDate,
+  isRecurringTask,
+} from '../../utils/task-schedule'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const MONTHS_RU = [
@@ -36,21 +43,6 @@ const MONTHS_RU = [
   'Ноябрь',
   'Декабрь',
 ]
-
-const priorityLabels: Record<TaskPriority, string> = {
-  low: 'Низкий',
-  medium: 'Средний',
-  high: 'Высокий',
-}
-
-const priorityColors: Record<
-  TaskPriority,
-  { color: string; background: string }
-> = {
-  low: { color: '#18A765', background: '#E8F6EE' },
-  medium: { color: '#D28A16', background: '#FFF3D9' },
-  high: { color: '#D94B4B', background: '#FDECEC' },
-}
 
 function toDateKey(date: Date) {
   const year = date.getFullYear()
@@ -76,13 +68,6 @@ function getCalendarDays(year: number, month: number) {
     days.push({ date: new Date(year, month + 1, day), currentMonth: false })
   }
   return days
-}
-
-function formatTaskTime(value: string) {
-  return new Date(value).toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function Index() {
@@ -121,38 +106,30 @@ function Index() {
     [dateMonth],
   )
   const selectedDateKey = toDateKey(selectedDate)
-  const taskDateRanges = useMemo(
-    () =>
-      tasks.map((task) => ({
-        task,
-        startDateKey: toDateKey(new Date(task.startAt)),
-        endDateKey: toDateKey(new Date(task.endAt)),
-      })),
-    [tasks],
-  )
   const selectedDayTasks = useMemo(
-    () =>
-      taskDateRanges
-        .filter(
-          ({ startDateKey, endDateKey }) =>
-            startDateKey <= selectedDateKey && selectedDateKey <= endDateKey,
-        )
-        .map(({ task }) => task)
-        .sort(
-          (first, second) =>
-            new Date(first.startAt).getTime() -
-            new Date(second.startAt).getTime(),
-        ),
-    [selectedDateKey, taskDateRanges],
+    () => getTasksForDate(tasks, selectedDateKey, time),
+    [selectedDateKey, tasks, time],
   )
 
-  const completedTasks = tasks.filter((task) => task.status === 'completed').length
-  const remainingTasks = tasks.filter(
-    (task) => task.status === 'pending' && Date.parse(task.endAt) >= time.getTime(),
-  ).length
-  const overdueTasks = tasks.filter(
-    (task) => task.status === 'pending' && Date.parse(task.endAt) < time.getTime(),
-  ).length
+  /** Day-scoped stats — recomputed whenever the selected date or tasks change. */
+  const dayStats = useMemo(() => {
+    const now = time.getTime()
+    const completed = selectedDayTasks.filter(
+      (t) => t.status === 'completed',
+    ).length
+    const overdue = selectedDayTasks.filter(
+      (t) => t.status === 'pending' && Date.parse(t.endAt) < now,
+    ).length
+    const remaining = selectedDayTasks.filter(
+      (t) => t.status === 'pending' && Date.parse(t.endAt) >= now,
+    ).length
+    return { total: selectedDayTasks.length, completed, overdue, remaining }
+  }, [selectedDayTasks, time])
+  const dayStreak = useMemo(
+    () => getDayStreakSummary(tasks, time),
+    [tasks, time],
+  )
+  const hasActiveStreak = dayStreak.streak > 0
 
   const openDatePicker = () => {
     setDraftDate(selectedDate)
@@ -181,6 +158,18 @@ function Index() {
   }
 
   const handleUpdateStatus = async (id: string, status: TaskStatus) => {
+    const targetTask = tasks.find((item) => item.id === id)
+    if (
+      targetTask &&
+      isRecurringTask(targetTask) &&
+      selectedDateKey !== toDateKey(time)
+    ) {
+      Alert.alert(
+        'Повторяющаяся задача',
+        'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+      )
+      return
+    }
     try {
       await updateTask(id, { status })
     } catch (error) {
@@ -216,25 +205,25 @@ function Index() {
   const stats = [
     {
       label: 'Всего',
-      value: tasks.length,
+      value: dayStats.total,
       icon: 'apps-outline',
       colors: ['#7464E8', '#9B7CF6'],
     },
     {
       label: 'Готово',
-      value: completedTasks,
+      value: dayStats.completed,
       icon: 'checkmark-circle',
       colors: ['#16A878', '#54C99A'],
     },
     {
       label: 'Осталось',
-      value: remainingTasks,
+      value: dayStats.remaining,
       icon: 'time-outline',
       colors: ['#E38A32', '#F6B65B'],
     },
     {
       label: 'Просрочено',
-      value: overdueTasks,
+      value: dayStats.overdue,
       icon: 'alert-circle',
       colors: ['#D84D67', '#F17B82'],
     },
@@ -272,7 +261,47 @@ function Index() {
             </View>
             <Text style={styles.brandName}>Do-Daily</Text>
           </View>
-          
+          <View style={styles.topRightActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Серия: ${formatDaysCountRu(dayStreak.streak)}. Открыть статистику`}
+              onPress={() => router.push('/(tabs)/statistic' as Href)}
+              style={[
+                styles.topStreakPill,
+                hasActiveStreak && styles.topStreakPillActive,
+              ]}
+            >
+              <Ionicons
+                name="flame"
+                size={16}
+                color={hasActiveStreak ? '#FF6B2B' : '#B7A79B'}
+              />
+              <Text
+                style={[
+                  styles.topStreakCount,
+                  hasActiveStreak && styles.topStreakCountActive,
+                ]}
+              >
+                {dayStreak.streak}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Открыть профиль"
+              onPress={() => router.push('/(tabs)/profile' as Href)}
+              style={styles.topAvatarBtn}
+            >
+              {profile.avatarUri || profile.avatarUrl ? (
+                <Image
+                  source={{ uri: profile.avatarUri || profile.avatarUrl || '' }}
+                  style={styles.topAvatarImg}
+                  contentFit="cover"
+                />
+              ) : (
+                <Text style={styles.topAvatarEmoji}>{profile.avatarEmoji}</Text>
+              )}
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.welcomeBlock}>
@@ -281,6 +310,158 @@ function Index() {
             Давайте сделаем этот день продуктивным!
           </Text>
         </View>
+
+        {/* Highlighted Day Streak Banner */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Серия активности: ${formatDaysCountRu(dayStreak.streak)}. Нажмите для статистики`}
+          onPress={() => router.push('/(tabs)/statistic' as Href)}
+          style={[
+            styles.streakCard,
+            !hasActiveStreak && styles.streakCardInactive,
+          ]}
+        >
+          <LinearGradient
+            colors={
+              hasActiveStreak
+                ? dayStreak.completedToday
+                  ? ['#FF6422', '#FF8538', '#FFA54C']
+                  : ['#DF6020', '#EE8434', '#F6A44C']
+                : ['#FFF6EE', '#FFECDB']
+            }
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.streakCardGradient}
+          >
+            <View style={styles.streakTopRow}>
+              <View
+                style={[
+                  styles.streakFlameBadge,
+                  !hasActiveStreak && styles.streakFlameBadgeInactive,
+                ]}
+              >
+                <Ionicons
+                  name="flame"
+                  size={24}
+                  color={hasActiveStreak ? '#FFFFFF' : '#EE6B2B'}
+                />
+              </View>
+
+              <View style={styles.streakInfoCol}>
+                <Text
+                  style={[
+                    styles.streakEyebrow,
+                    !hasActiveStreak && styles.streakEyebrowInactive,
+                  ]}
+                >
+                  Серия активности
+                </Text>
+                <Text
+                  style={[
+                    styles.streakHeadline,
+                    !hasActiveStreak && styles.streakHeadlineInactive,
+                  ]}
+                >
+                  {formatDaysCountRu(dayStreak.streak)} подряд
+                </Text>
+                <Text
+                  style={[
+                    styles.streakSubcaption,
+                    !hasActiveStreak && styles.streakSubcaptionInactive,
+                  ]}
+                >
+                  {dayStreak.completedToday
+                    ? 'Сегодняшний день засчитан ✨'
+                    : hasActiveStreak
+                      ? 'Выполните 1 задачу сегодня, чтобы не потерять серию'
+                      : 'Выполните первую задачу сегодня и зажгите серию!'}
+                </Text>
+              </View>
+
+              {dayStreak.bestHabitStreak > 0 ? (
+                <View
+                  style={[
+                    styles.bestHabitPill,
+                    !hasActiveStreak && styles.bestHabitPillInactive,
+                  ]}
+                >
+                  <Ionicons
+                    name="trophy-outline"
+                    size={13}
+                    color={hasActiveStreak ? '#FFFFFF' : '#C85A1D'}
+                  />
+                  <Text
+                    style={[
+                      styles.bestHabitText,
+                      !hasActiveStreak && styles.bestHabitTextInactive,
+                    ]}
+                  >
+                    {dayStreak.bestHabitStreak}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* 7-day check-in strip */}
+            <View
+              style={[
+                styles.streakWeekRow,
+                !hasActiveStreak && styles.streakWeekRowInactive,
+              ]}
+            >
+              {dayStreak.recentDays.map((day) => {
+                const isDone = day.completed
+                return (
+                  <View key={day.dateKey} style={styles.streakDayCol}>
+                    <Text
+                      style={[
+                        styles.streakDayLabel,
+                        !hasActiveStreak && styles.streakDayLabelInactive,
+                        day.isToday &&
+                        (hasActiveStreak
+                          ? styles.streakDayLabelToday
+                          : styles.streakDayLabelTodayInactive),
+                      ]}
+                    >
+                      {day.label}
+                    </Text>
+                    <View
+                      style={[
+                        styles.streakDayCircle,
+                        isDone
+                          ? hasActiveStreak
+                            ? styles.streakDayCircleDone
+                            : styles.streakDayCircleDoneLight
+                          : day.isToday
+                            ? hasActiveStreak
+                              ? styles.streakDayCircleTodayPending
+                              : styles.streakDayCircleTodayPendingLight
+                            : !hasActiveStreak && styles.streakDayCircleEmptyLight,
+                      ]}
+                    >
+                      {isDone ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={14}
+                          color={hasActiveStreak ? '#FF6A25' : '#FFFFFF'}
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.streakDayNumber,
+                            !hasActiveStreak && styles.streakDayNumberInactive,
+                          ]}
+                        >
+                          {day.dayNumber}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                )
+              })}
+            </View>
+          </LinearGradient>
+        </Pressable>
 
         <Pressable
           accessibilityRole="button"
@@ -314,23 +495,36 @@ function Index() {
         </Pressable>
 
         <View style={styles.statsRow}>
-          {stats.map((stat) => (
-            <LinearGradient
-              key={stat.label}
-              colors={stat.colors}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.statCard}
-            >
-              <View style={styles.statIconWrap}>
-                <Ionicons name={stat.icon} size={21} color="#FFFFFF" />
-              </View>
-              <Text style={styles.statValue}>{stat.value}</Text>
-              <Text numberOfLines={1} style={styles.statLabel}>
-                {stat.label}
-              </Text>
-            </LinearGradient>
-          ))}
+          <View style={styles.statsHeader}>
+            <Text style={styles.statsTitle}>Задачи дня</Text>
+            <Text style={styles.statsSubtitle}>
+              {isSelectedToday
+                ? 'Сегодня'
+                : selectedDate.toLocaleDateString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                  })}
+            </Text>
+          </View>
+          <View style={styles.statsCards}>
+            {stats.map((stat) => (
+              <LinearGradient
+                key={stat.label}
+                colors={stat.colors}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.statCard}
+              >
+                <View style={styles.statIconWrap}>
+                  <Ionicons name={stat.icon} size={21} color="#FFFFFF" />
+                </View>
+                <Text style={styles.statValue}>{stat.value}</Text>
+                <Text numberOfLines={1} style={styles.statLabel}>
+                  {stat.label}
+                </Text>
+              </LinearGradient>
+            ))}
+          </View>
         </View>
 
         <View style={styles.sectionHeader}>
@@ -364,103 +558,20 @@ function Index() {
         ) : null}
 
         {!storageError &&
-          selectedDayTasks.map((task) => {
-            const nextStatus =
-              task.status === 'pending' ? 'completed' : 'pending'
-            const priorityColor = priorityColors[task.priority]
-
-            return (
-              <View
-                key={task.id}
-                style={[
-                  styles.taskCard,
-                  { borderLeftColor: priorityColor.color },
-                ]}
-              >
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: task.status === 'completed' }}
-                  accessibilityLabel={
-                    task.status === 'completed'
-                      ? `Вернуть задачу ${task.title} в активные`
-                      : `Отметить задачу ${task.title} выполненной`
-                  }
-                  onPress={() => handleUpdateStatus(task.id, nextStatus)}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={
-                      task.status === 'completed'
-                        ? 'checkmark-circle'
-                        : 'ellipse-outline'
-                    }
-                    size={24}
-                    color={task.status === 'completed' ? '#6C5DD3' : '#C9C7D1'}
-                  />
-                </Pressable>
-
-                <View style={styles.taskInfo}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.taskTitle,
-                      task.status === 'completed' && styles.taskTitleCompleted,
-                    ]}
-                  >
-                    {task.title}
-                  </Text>
-                  {task.description ? (
-                    <Text numberOfLines={1} style={styles.taskDescription}>
-                      {task.description}
-                    </Text>
-                  ) : null}
-                  <View style={styles.taskMetaRow}>
-                    <Text style={styles.taskTime}>{formatTaskTime(task.startAt)}</Text>
-                    <Text style={styles.metaSeparator}>·</Text>
-                    <Text style={styles.taskCategory}>
-                      {categoryLabels[task.category]}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.taskSide}>
-                  <View
-                    style={[
-                      styles.priorityBadge,
-                      { backgroundColor: priorityColor.background },
-                    ]}
-                  >
-                    <Text style={[styles.priorityText, { color: priorityColor.color }]}>
-                      {priorityLabels[task.priority]}
-                    </Text>
-                  </View>
-                  <View style={styles.taskActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Редактировать задачу ${task.title}`}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/create-task',
-                          params: { taskId: task.id },
-                        } as Href)
-                      }
-                      hitSlop={8}
-                    >
-                      <Ionicons name="create-outline" size={18} color="#6C5DD3" />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Удалить задачу ${task.title}`}
-                      onPress={() => handleDeleteTask(task.id)}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="trash-outline" size={18} color="#AAA7B1" />
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-            )
-          })}
+          selectedDayTasks.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              onToggleStatus={handleUpdateStatus}
+              onEdit={(id) =>
+                router.push({
+                  pathname: '/create-task',
+                  params: { taskId: id },
+                } as Href)
+              }
+              onDelete={handleDeleteTask}
+            />
+          ))}
       </ScrollView>
 
       <Pressable
@@ -636,6 +747,52 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  topStreakPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#F3F1F8',
+    borderWidth: 1,
+    borderColor: '#E7E4F0',
+  },
+  topStreakPillActive: {
+    backgroundColor: '#FFF1E6',
+    borderColor: '#FFD6B8',
+  },
+  topStreakCount: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#8D879E',
+  },
+  topStreakCountActive: {
+    color: '#E55A1B',
+  },
+  topAvatarBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F0ECFF',
+    borderWidth: 2,
+    borderColor: '#E4DFFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  topAvatarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  topAvatarEmoji: {
+    fontSize: 19,
+  },
   welcomeBlock: {
     gap: 6,
   },
@@ -648,6 +805,161 @@ const styles = StyleSheet.create({
     color: '#777483',
     fontSize: 14,
     fontWeight: '500',
+  },
+  streakCard: {
+    width: '100%',
+    borderRadius: 22,
+    overflow: 'hidden',
+    shadowColor: '#EA6320',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  streakCardInactive: {
+    borderWidth: 1,
+    borderColor: '#FFE0C7',
+    shadowColor: '#8B5E3C',
+    shadowOpacity: 0.08,
+    elevation: 2,
+  },
+  streakCardGradient: {
+    padding: 16,
+    gap: 14,
+  },
+  streakTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  streakFlameBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  streakFlameBadgeInactive: {
+    backgroundColor: '#FFE4CE',
+  },
+  streakInfoCol: {
+    flex: 1,
+    gap: 2,
+  },
+  streakEyebrow: {
+    color: '#FFE7D6',
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  streakEyebrowInactive: {
+    color: '#BA6B3B',
+  },
+  streakHeadline: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  streakHeadlineInactive: {
+    color: '#2B1F19',
+  },
+  streakSubcaption: {
+    color: 'rgba(255,255,255,0.92)',
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+  },
+  streakSubcaptionInactive: {
+    color: '#7C5D49',
+  },
+  bestHabitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  bestHabitPillInactive: {
+    backgroundColor: '#FFE6D1',
+  },
+  bestHabitText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  bestHabitTextInactive: {
+    color: '#C85A1D',
+  },
+  streakWeekRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.2)',
+  },
+  streakWeekRowInactive: {
+    borderTopColor: 'rgba(217, 119, 66, 0.16)',
+  },
+  streakDayCol: {
+    alignItems: 'center',
+    gap: 5,
+  },
+  streakDayLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.8)',
+  },
+  streakDayLabelInactive: {
+    color: '#9A7862',
+  },
+  streakDayLabelToday: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  streakDayLabelTodayInactive: {
+    color: '#D95A1C',
+    fontWeight: '800',
+  },
+  streakDayCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  streakDayCircleEmptyLight: {
+    backgroundColor: 'rgba(235, 130, 68, 0.12)',
+  },
+  streakDayCircleDone: {
+    backgroundColor: '#FFFFFF',
+  },
+  streakDayCircleDoneLight: {
+    backgroundColor: '#EE6B2B',
+  },
+  streakDayCircleTodayPending: {
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255,255,255,0.28)',
+  },
+  streakDayCircleTodayPendingLight: {
+    borderWidth: 1.5,
+    borderColor: '#EE6B2B',
+    backgroundColor: '#FFFFFF',
+  },
+  streakDayNumber: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.9)',
+  },
+  streakDayNumberInactive: {
+    color: '#8D6953',
   },
   dateCard: {
     width: '100%',
@@ -698,16 +1010,35 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   statsRow: {
+    gap: 10,
+  },
+  statsHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  statsTitle: {
+    color: '#252137',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  statsSubtitle: {
+    color: '#8E8B99',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  statsCards: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     columnGap: 10,
-    rowGap: 20,
+    rowGap: 10,
   },
   statCard: {
     width: '40%',
     flexGrow: 1,
-    minHeight: 122,
+    minHeight: 110,
     alignItems: 'flex-start',
     justifyContent: 'center',
     gap: 6,
@@ -794,77 +1125,6 @@ const styles = StyleSheet.create({
     color: '#8E8B99',
     fontSize: 12,
     marginTop: 4,
-  },
-  taskCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#F0EEF6',
-    borderLeftWidth: 4,
-    shadowColor: '#211B3A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.055,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  taskInfo: {
-    flex: 1,
-    minWidth: 0,
-    gap: 6,
-  },
-  taskTitle: {
-    color: '#292638',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  taskTitleCompleted: {
-    color: '#8C8995',
-    textDecorationLine: 'line-through',
-  },
-  taskDescription: {
-    color: '#898692',
-    fontSize: 12,
-  },
-  taskMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  taskTime: {
-    color: '#6C5DD3',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  metaSeparator: {
-    color: '#B5B2BC',
-    fontSize: 12,
-  },
-  taskCategory: {
-    color: '#777483',
-    fontSize: 12,
-  },
-  taskSide: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  priorityBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 9,
-  },
-  priorityText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  taskActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
   },
   addButton: {
     position: 'absolute',

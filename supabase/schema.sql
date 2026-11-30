@@ -24,6 +24,12 @@ exception
     when duplicate_object then null;
 end $$;
 
+do $$ begin
+    create type public.task_schedule_type as enum ('once', 'daily', 'habit');
+exception
+    when duplicate_object then null;
+end $$;
+
 -- 2. PROFILES TABLE (Extends Supabase auth.users)
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -31,6 +37,7 @@ create table if not exists public.profiles (
   email text,
   bio text default '',
   avatar_emoji text not null default '⚡',
+  avatar_url text,
   daily_goal int not null default 5 check (daily_goal > 0 and daily_goal <= 50),
   notifications_enabled boolean not null default true,
   sounds_enabled boolean not null default true,
@@ -51,6 +58,9 @@ create table if not exists public.tasks (
   description text default '',
   category public.task_category not null default 'study',
   status public.task_status not null default 'pending',
+  schedule_type public.task_schedule_type not null default 'once',
+  last_completed_date date,
+  streak int not null default 0,
   start_at timestamptz not null,
   end_at timestamptz not null,
   created_at timestamptz not null default now(),
@@ -62,6 +72,7 @@ create index if not exists idx_tasks_user_id on public.tasks(user_id);
 create index if not exists idx_tasks_start_at on public.tasks(start_at);
 create index if not exists idx_tasks_status on public.tasks(status);
 create index if not exists idx_tasks_user_status on public.tasks(user_id, status);
+create index if not exists idx_tasks_schedule_type on public.tasks(schedule_type);
 
 -- 4. ACHIEVEMENTS SYSTEM
 create table if not exists public.achievements (
@@ -189,4 +200,41 @@ drop policy if exists "User achievements insert policy" on public.user_achieveme
 create policy "User achievements insert policy"
   on public.user_achievements for insert
   with check (auth.uid() = user_id);
+
+-- 7. AVATARS STORAGE BUCKET & POLICIES
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Avatars public read" on storage.objects;
+create policy "Avatars public read"
+  on storage.objects for select
+  using (bucket_id = 'avatars');
+
+drop policy if exists "Users can upload own avatar" on storage.objects;
+create policy "Users can upload own avatar"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Users can update own avatar" on storage.objects;
+create policy "Users can update own avatar"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Users can delete own avatar" on storage.objects;
+create policy "Users can delete own avatar"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
 

@@ -34,7 +34,13 @@
       ],
       "expo-status-bar",
       "expo-web-browser",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Приложение запрашивает доступ к галерее для установки аватара профиля."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -10,6 +10,7 @@ export type TaskCategory =
   | 'sport'
   | 'shopping'
 export type TaskStatus = 'pending' | 'completed' | 'failed'
+export type TaskScheduleType = 'once' | 'daily' | 'habit'
 
 export interface UserPayload {
   id: string
@@ -23,6 +24,9 @@ export interface TaskRecord {
   description: string
   category: TaskCategory
   status: TaskStatus
+  schedule_type: TaskScheduleType
+  last_completed_date: string | null
+  streak: number
   start_at: string
   end_at: string
   created_at: string
@@ -35,6 +39,7 @@ export interface ProfileRecord {
   email: string | null
   bio: string
   avatar_emoji: string
+  avatar_url: string | null
   daily_goal: number
   notifications_enabled: boolean
   sounds_enabled: boolean

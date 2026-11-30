@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { router, type Href } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../api/supabase'
 import { AppLogo } from '../components/app-logo'
 import {
@@ -22,7 +22,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window')
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
 export default function SplashScreenComponent() {
-  const [destination, setDestination] = useState<Href | null>(null)
+  const destinationRef = useRef<Href>('/(tabs)' as Href)
 
   // Stable Animated Values for React 19
   const [fadeAnim] = useState(() => new Animated.Value(0))
@@ -32,9 +32,8 @@ export default function SplashScreenComponent() {
   const [ringScaleAnim] = useState(() => new Animated.Value(1))
 
   const handleNavigate = useCallback(() => {
-    const target = destination || ('/(tabs)' as Href)
-    router.replace(target)
-  }, [destination])
+    router.replace(destinationRef.current)
+  }, [])
 
   useEffect(() => {
     // Hide native splash once React component is mounted
@@ -47,15 +46,15 @@ export default function SplashScreenComponent() {
     ])
       .then(([seenOnboarding, { data }]) => {
         if (seenOnboarding !== 'true') {
-          setDestination('/onboarding' as Href)
+          destinationRef.current = '/onboarding' as Href
         } else if (!data.session?.user) {
-          setDestination('/auth/login' as Href)
+          destinationRef.current = '/auth/login' as Href
         } else {
-          setDestination('/(tabs)' as Href)
+          destinationRef.current = '/(tabs)' as Href
         }
       })
       .catch(() => {
-        setDestination('/auth/login' as Href)
+        destinationRef.current = '/auth/login' as Href
       })
 
     // Start entrance animations
@@ -105,7 +104,7 @@ export default function SplashScreenComponent() {
     }, 2200)
 
     return () => clearTimeout(timer)
-  }, [destination, fadeAnim, handleNavigate, progressAnim, ringScaleAnim, scaleAnim, textTranslateY])
+  }, [fadeAnim, handleNavigate, progressAnim, ringScaleAnim, scaleAnim, textTranslateY])
 
   const progressWidth = progressAnim.interpolate({
     inputRange: [0, 1],

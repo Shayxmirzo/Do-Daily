@@ -12,8 +12,13 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '../context/task-context'
-import { TASK_CATEGORIES } from '../constants/categories'
-import type { Task, TaskCategory, TaskPriority } from '../types/task'
+import { TASK_CATEGORIES, TASK_SCHEDULE_TYPES } from '../constants/categories'
+import type {
+  Task,
+  TaskCategory,
+  TaskPriority,
+  TaskScheduleType,
+} from '../types/task'
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const MONTHS = [
@@ -147,6 +152,9 @@ function TaskForm({ task }: { task?: Task }) {
   const [priority, setPriority] = useState<TaskPriority>(
     task?.priority ?? 'medium',
   )
+  const [scheduleType, setScheduleType] = useState<TaskScheduleType>(
+    task?.scheduleType ?? 'once',
+  )
   const [startTime, setStartTime] = useState(initialStartTime)
   const [endTime, setEndTime] = useState(initialEndTime)
   const [hasEndDate, setHasEndDate] = useState(
@@ -279,6 +287,7 @@ function TaskForm({ task }: { task?: Task }) {
         description: description.trim(),
         category: selectedType,
         priority,
+        scheduleType,
         startAt: startTime.toISOString(),
         endAt: endTime.toISOString(),
       }
@@ -485,6 +494,48 @@ function TaskForm({ task }: { task?: Task }) {
                 </Text>
               </Pressable>
             )}
+          </View>
+
+          <View style={{ gap: 10 }}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
+              Режим задачи
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {TASK_SCHEDULE_TYPES.map((item) => {
+                const isSelected = scheduleType === item.value
+                return (
+                  <Pressable
+                    key={item.value}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    onPress={() => setScheduleType(item.value)}
+                    style={{
+                      flex: 1,
+                      minHeight: 68,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 5,
+                      paddingHorizontal: 6,
+                      borderRadius: 14,
+                      borderWidth: isSelected ? 2 : 1,
+                      borderColor: isSelected ? item.color : 'transparent',
+                      backgroundColor: item.background,
+                    }}
+                  >
+                    <Ionicons name={item.icon} size={20} color={item.color} />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isSelected ? '700' : '500',
+                        color: item.color,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
           </View>
 
           <View style={{ gap: 10 }}>

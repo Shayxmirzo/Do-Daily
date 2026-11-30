@@ -1,4 +1,48 @@
-import type { TaskCategory } from '../types/task'
+import type { TaskCategory, TaskScheduleType } from '../types/task'
+
+export type TaskScheduleMeta = {
+  value: TaskScheduleType
+  label: string
+  shortLabel: string
+  icon: 'calendar-outline' | 'repeat-outline' | 'flame-outline'
+  color: string
+  background: string
+}
+
+export const TASK_SCHEDULE_TYPES: TaskScheduleMeta[] = [
+  {
+    value: 'once',
+    label: 'Однократно',
+    shortLabel: 'Однодневно',
+    icon: 'calendar-outline',
+    color: '#5C5873',
+    background: '#F1EFF8',
+  },
+  {
+    value: 'daily',
+    label: 'Ежедневно',
+    shortLabel: 'Ежедневно',
+    icon: 'repeat-outline',
+    color: '#2F6FED',
+    background: '#EAF1FF',
+  },
+  {
+    value: 'habit',
+    label: 'Привычка',
+    shortLabel: 'Привычка',
+    icon: 'flame-outline',
+    color: '#D95F26',
+    background: '#FFF0E6',
+  },
+]
+
+export const TASK_SCHEDULE_LABELS = Object.fromEntries(
+  TASK_SCHEDULE_TYPES.map((item) => [item.value, item.label]),
+) as Record<TaskScheduleType, string>
+
+export function isTaskScheduleType(value: unknown): value is TaskScheduleType {
+  return value === 'once' || value === 'daily' || value === 'habit'
+}
 
 export type TaskCategoryMeta = {
   category: TaskCategory

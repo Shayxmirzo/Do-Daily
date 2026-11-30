@@ -1,12 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { supabase } from '../api/supabase'
 import type { User } from '@supabase/supabase-js'
+import { supabase } from '../api/supabase'
+import {
+  cacheRemoteAvatarLocally,
+  deleteLocalAvatar,
+  isLocalAvatarPresent,
+} from '../services/avatar-storage'
 
 export type UserProfile = {
   name: string
   email: string
   bio: string
   avatarEmoji: string
+  avatarUri?: string | null // persistent local file URI on device
+  avatarUrl?: string | null // public Supabase Storage URL in DB
   dailyGoal: number
   notificationsEnabled: boolean
   soundsEnabled: boolean
@@ -58,6 +65,8 @@ export const defaultUserProfile: UserProfile = {
   email: '',
   bio: 'Каждый день — шаг к поставленной цели 🎯',
   avatarEmoji: '⚡',
+  avatarUri: null,
+  avatarUrl: null,
   dailyGoal: 5,
   notificationsEnabled: true,
   soundsEnabled: true,
@@ -76,11 +85,14 @@ export async function loadUserProfile(user?: User | null): Promise<UserProfile> 
     try {
       const parsed = JSON.parse(raw) as Partial<UserProfile>
       if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const storedAvatarUri = typeof parsed.avatarUri === 'string' ? parsed.avatarUri : null
         profile = {
           name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : defaultUserProfile.name,
           email: typeof parsed.email === 'string' ? parsed.email : defaultUserProfile.email,
           bio: typeof parsed.bio === 'string' ? parsed.bio : defaultUserProfile.bio,
           avatarEmoji: typeof parsed.avatarEmoji === 'string' ? parsed.avatarEmoji : defaultUserProfile.avatarEmoji,
+          avatarUri: isLocalAvatarPresent(storedAvatarUri) ? storedAvatarUri : null,
+          avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : null,
           dailyGoal: typeof parsed.dailyGoal === 'number' && parsed.dailyGoal >= 1 && parsed.dailyGoal <= 30
             ? parsed.dailyGoal
             : defaultUserProfile.dailyGoal,
@@ -117,11 +129,36 @@ export async function loadUserProfile(user?: User | null): Promise<UserProfile> 
         .single()
 
       if (!error && data) {
+        let nextAvatarUri = profile.avatarUri ?? null
+        let nextAvatarUrl = profile.avatarUrl ?? null
+
+        if ('avatar_url' in data) {
+          const remoteUrl =
+            typeof data.avatar_url === 'string' && data.avatar_url.length > 0
+              ? data.avatar_url
+              : null
+
+          if (remoteUrl) {
+            if (remoteUrl !== nextAvatarUrl || !isLocalAvatarPresent(nextAvatarUri)) {
+              const cachedUri = await cacheRemoteAvatarLocally(remoteUrl, user.id)
+              nextAvatarUri = cachedUri ?? remoteUrl
+            }
+            nextAvatarUrl = remoteUrl
+          } else if (nextAvatarUrl) {
+            // Cloud avatar was explicitly cleared elsewhere
+            deleteLocalAvatar(user.id)
+            nextAvatarUri = null
+            nextAvatarUrl = null
+          }
+        }
+
         profile = {
           name: data.name || profile.name,
           email: data.email || user.email || profile.email,
           bio: data.bio ?? profile.bio,
           avatarEmoji: data.avatar_emoji || profile.avatarEmoji,
+          avatarUri: nextAvatarUri,
+          avatarUrl: nextAvatarUrl,
           dailyGoal: data.daily_goal ?? profile.dailyGoal,
           notificationsEnabled: data.notifications_enabled ?? profile.notificationsEnabled,
           soundsEnabled: data.sounds_enabled ?? profile.soundsEnabled,
@@ -154,21 +191,39 @@ export async function saveUserProfile(profile: UserProfile, user?: User | null):
   // Sync to Supabase if logged in
   if (user?.id) {
     try {
-      const { data, error } = await supabase
+      const basePayload = {
+        name: profile.name,
+        email: profile.email || user.email,
+        bio: profile.bio,
+        avatar_emoji: profile.avatarEmoji,
+        daily_goal: profile.dailyGoal,
+        notifications_enabled: profile.notificationsEnabled,
+        sounds_enabled: profile.soundsEnabled,
+        updated_at: new Date().toISOString(),
+      }
+
+      let { data, error } = await supabase
         .from('profiles')
         .update({
-          name: profile.name,
-          email: profile.email || user.email,
-          bio: profile.bio,
-          avatar_emoji: profile.avatarEmoji,
-          daily_goal: profile.dailyGoal,
-          notifications_enabled: profile.notificationsEnabled,
-          sounds_enabled: profile.soundsEnabled,
-          updated_at: new Date().toISOString(),
+          ...basePayload,
+          avatar_url: profile.avatarUrl ?? null,
         })
         .eq('id', user.id)
         .select('id')
         .maybeSingle()
+
+      // Fallback when avatar_url migration has not yet been applied in Supabase
+      if (error && error.message.toLowerCase().includes('avatar_url')) {
+        const retry = await supabase
+          .from('profiles')
+          .update(basePayload)
+          .eq('id', user.id)
+          .select('id')
+          .maybeSingle()
+        data = retry.data
+        error = retry.error
+      }
+
       if (error) {
         console.warn(
           '[ProfileSync] Cloud save failed; profile was saved locally:',
@@ -190,6 +245,7 @@ export async function saveUserProfile(profile: UserProfile, user?: User | null):
 
 export async function resetUserProfile(user?: User | null): Promise<UserProfile> {
   await ensureProfileScopeMigration()
+  deleteLocalAvatar(user?.id)
   await AsyncStorage.removeItem(getUserProfileKey(user))
   return { ...defaultUserProfile }
 }

@@ -8,10 +8,15 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react'
+import { AppState } from 'react-native'
 import { supabase } from '../api/supabase'
 import { syncActiveTaskNotification } from '../services/task-notifications'
 import { createTaskRecord, loadTasks, saveTasks } from '../storage/task-storage'
-import type { NewTask, Task, TaskPriority } from '../types/task'
+import type { NewTask, Task, TaskPriority, TaskScheduleType } from '../types/task'
+import {
+  buildTaskStatusChanges,
+  resetRecurringTasksForDate,
+} from '../utils/task-schedule'
 import { useAuth } from './auth-context'
 import { useUserProfile } from './user-profile-context'
 
@@ -27,8 +32,6 @@ type TaskContextValue = {
 
 const TaskContext = createContext<TaskContextValue | null>(null)
 const EMPTY_TASKS: Task[] = []
-const TASK_SELECT_COLUMNS =
-  'id, user_id, title, description, category, priority, status, start_at, end_at'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error
@@ -43,6 +46,9 @@ interface SupabaseTaskRow {
   description: string
   category: Task['category']
   priority?: TaskPriority
+  schedule_type?: TaskScheduleType
+  last_completed_date?: string | null
+  streak?: number
   status: Task['status']
   start_at: string
   end_at: string
@@ -57,6 +63,9 @@ function mapRowToTask(row: SupabaseTaskRow): Task {
     description: row.description,
     category: row.category,
     priority: row.priority || 'medium',
+    scheduleType: row.schedule_type || 'once',
+    lastCompletedDate: row.last_completed_date ?? null,
+    streak: row.streak ?? 0,
     status: row.status,
     startAt: row.start_at,
     endAt: row.end_at,
@@ -124,13 +133,14 @@ export function TaskProvider({ children }: PropsWithChildren) {
     try {
       await enqueueMutation(userId, async () => {
         const local = await loadTasks(userId)
-        await persistTasks(local, userId)
+        const { tasks: normalized } = resetRecurringTasksForDate(local)
+        await persistTasks(normalized, userId)
       })
 
       if (userId) {
         const { data, error } = await supabase
           .from('tasks')
-          .select(TASK_SELECT_COLUMNS)
+          .select('*')
           .eq('user_id', userId)
           .order('start_at', { ascending: true })
 
@@ -140,7 +150,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
           const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
           await enqueueMutation(userId, async () => {
             const local = await loadTasks(userId)
-            await persistTasks(mergeTasks(remoteTasks, local), userId)
+            const { tasks: merged } = resetRecurringTasksForDate(
+              mergeTasks(remoteTasks, local),
+            )
+            await persistTasks(merged, userId)
           })
         }
       }
@@ -156,9 +169,15 @@ export function TaskProvider({ children }: PropsWithChildren) {
     loadedUserIdRef.current = undefined
 
     loadTasks(ownerId)
-      .then((local) => {
+      .then(async (local) => {
         if (!active) return
-        setTasks(local)
+        const { tasks: normalized, changedIds } =
+          resetRecurringTasksForDate(local)
+        if (changedIds.length > 0) {
+          await saveTasks(normalized, ownerId)
+        }
+        if (!active) return
+        setTasks(normalized)
         setTasksUserId(ownerId)
         loadedUserIdRef.current = ownerId
         setLoading(false)
@@ -170,7 +189,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
           try {
             const { data, error } = await supabase
               .from('tasks')
-              .select(TASK_SELECT_COLUMNS)
+              .select('*')
               .eq('user_id', ownerId)
               .order('start_at', { ascending: true })
 
@@ -184,7 +203,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
               await enqueueMutation(ownerId, async () => {
                 if (!active) return
                 const latestLocal = await loadTasks(ownerId)
-                await persistTasks(mergeTasks(remoteTasks, latestLocal), ownerId)
+                const { tasks: merged } = resetRecurringTasksForDate(
+                  mergeTasks(remoteTasks, latestLocal),
+                )
+                await persistTasks(merged, ownerId)
               })
             }
           } catch (error: unknown) {
@@ -205,6 +227,27 @@ export function TaskProvider({ children }: PropsWithChildren) {
     }
   }, [enqueueMutation, persistTasks, userId])
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return
+      const ownerId = activeUserIdRef.current
+      if (loadedUserIdRef.current !== ownerId) return
+
+      void enqueueMutation(ownerId, async () => {
+        const local = await loadTasks(ownerId)
+        const { tasks: normalized, changedIds } =
+          resetRecurringTasksForDate(local)
+        if (changedIds.length > 0) {
+          await persistTasks(normalized, ownerId)
+        }
+      }).catch(() => {})
+    })
+
+    return () => {
+      subscription.remove()
+    }
+  }, [enqueueMutation, persistTasks])
+
   const addTask = useCallback(
     async (input: NewTask) => {
       try {
@@ -219,7 +262,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
         let data: SupabaseTaskRow | null
         let error: { message: string } | null
         try {
-          const result = await supabase
+          let result = await supabase
             .from('tasks')
             .insert({
               user_id: userId,
@@ -227,12 +270,32 @@ export function TaskProvider({ children }: PropsWithChildren) {
               description: input.description,
               category: input.category,
               priority: input.priority || 'medium',
+              schedule_type: task.scheduleType,
+              last_completed_date: task.lastCompletedDate ?? null,
+              streak: task.streak ?? 0,
               start_at: input.startAt,
               end_at: input.endAt,
               status: 'pending',
             })
             .select()
             .single()
+
+          if (result.error?.message?.includes('column')) {
+            result = await supabase
+              .from('tasks')
+              .insert({
+                user_id: userId,
+                title: input.title,
+                description: input.description,
+                category: input.category,
+                priority: input.priority || 'medium',
+                start_at: input.startAt,
+                end_at: input.endAt,
+                status: 'pending',
+              })
+              .select()
+              .single()
+          }
           data = result.data as SupabaseTaskRow | null
           error = result.error
         } catch (cloudError) {
@@ -281,37 +344,62 @@ export function TaskProvider({ children }: PropsWithChildren) {
   const updateTask = useCallback(
     async (id: string, changes: Partial<Omit<Task, 'id'>>) => {
       try {
+        let resolvedChanges = changes
         await enqueueMutation(userId, async () => {
           const local = await loadTasks(userId)
-          const taskExists = local.some((task) => task.id === id)
-          if (!taskExists) {
+          const existingTask = local.find((task) => task.id === id)
+          if (!existingTask) {
             throw new Error(`Task "${id}" was not found.`)
           }
 
+          resolvedChanges =
+            changes.status !== undefined
+              ? { ...changes, ...buildTaskStatusChanges(existingTask, changes.status) }
+              : changes
+
           await persistTasks(
             local.map((task) =>
-              task.id === id ? { ...task, ...changes } : task,
+              task.id === id ? { ...task, ...resolvedChanges } : task,
             ),
             userId,
           )
         })
 
         if (userId) {
-          const updatePayload: Record<string, unknown> = {}
-          if (changes.title !== undefined) updatePayload.title = changes.title
-          if (changes.description !== undefined) updatePayload.description = changes.description
-          if (changes.category !== undefined) updatePayload.category = changes.category
-          if (changes.priority !== undefined) updatePayload.priority = changes.priority
-          if (changes.status !== undefined) updatePayload.status = changes.status
-          if (changes.startAt !== undefined) updatePayload.start_at = changes.startAt
-          if (changes.endAt !== undefined) updatePayload.end_at = changes.endAt
+          const basePayload: Record<string, unknown> = {}
+          if (resolvedChanges.title !== undefined) basePayload.title = resolvedChanges.title
+          if (resolvedChanges.description !== undefined) basePayload.description = resolvedChanges.description
+          if (resolvedChanges.category !== undefined) basePayload.category = resolvedChanges.category
+          if (resolvedChanges.priority !== undefined) basePayload.priority = resolvedChanges.priority
+          if (resolvedChanges.status !== undefined) basePayload.status = resolvedChanges.status
+          if (resolvedChanges.startAt !== undefined) basePayload.start_at = resolvedChanges.startAt
+          if (resolvedChanges.endAt !== undefined) basePayload.end_at = resolvedChanges.endAt
+
+          const extendedPayload: Record<string, unknown> = { ...basePayload }
+          if (resolvedChanges.scheduleType !== undefined) {
+            extendedPayload.schedule_type = resolvedChanges.scheduleType
+          }
+          if (resolvedChanges.lastCompletedDate !== undefined) {
+            extendedPayload.last_completed_date = resolvedChanges.lastCompletedDate
+          }
+          if (resolvedChanges.streak !== undefined) {
+            extendedPayload.streak = resolvedChanges.streak
+          }
 
           try {
-            const { error } = await supabase
+            let { error } = await supabase
               .from('tasks')
-              .update(updatePayload)
+              .update(extendedPayload)
               .eq('id', id)
               .eq('user_id', userId)
+            if (error?.message?.includes('column') && Object.keys(basePayload).length > 0) {
+              const fallback = await supabase
+                .from('tasks')
+                .update(basePayload)
+                .eq('id', id)
+                .eq('user_id', userId)
+              error = fallback.error
+            }
             if (error) {
               console.warn('[TaskSync] Cloud update failed:', error.message)
             }

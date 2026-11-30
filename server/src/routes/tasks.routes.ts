@@ -14,10 +14,13 @@ const taskCategorySchema = z.enum([
   'shopping',
 ])
 
+const taskScheduleTypeSchema = z.enum(['once', 'daily', 'habit'])
+
 const createTaskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   description: z.string().max(1000).default(''),
   category: taskCategorySchema.default('study'),
+  schedule_type: taskScheduleTypeSchema.default('once'),
   start_at: z.string().datetime({ message: 'start_at must be an ISO timestamp' }),
   end_at: z.string().datetime({ message: 'end_at must be an ISO timestamp' }),
 })
@@ -26,7 +29,10 @@ const updateTaskSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).optional(),
   category: taskCategorySchema.optional(),
+  schedule_type: taskScheduleTypeSchema.optional(),
   status: z.enum(['pending', 'completed', 'failed']).optional(),
+  last_completed_date: z.string().nullable().optional(),
+  streak: z.number().int().min(0).optional(),
   start_at: z.string().datetime().optional(),
   end_at: z.string().datetime().optional(),
 })
@@ -95,6 +101,7 @@ export const tasksRoutes: FastifyPluginAsync = async (fastify) => {
         title: parsed.data.title,
         description: parsed.data.description,
         category: parsed.data.category,
+        schedule_type: parsed.data.schedule_type,
         start_at: parsed.data.start_at,
         end_at: parsed.data.end_at,
         status: 'pending',

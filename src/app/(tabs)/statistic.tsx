@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '../../context/task-context'
 import { TASK_CATEGORIES, TASK_CATEGORY_VALUES } from '../../constants/categories'
 import type { TaskCategory } from '../../types/task'
+import { getDayStreakSummary } from '../../utils/task-schedule'
 
 type TimeFilter = 'day' | 'week' | 'month' | 'all'
 
@@ -131,37 +132,10 @@ export default function StatisticScreen() {
   }, [weekChartData])
 
   // Current streak (consecutive days with at least one completed task)
-  const currentStreak = useMemo(() => {
-    if (tasks.length === 0) return 0
-    let streak = 0
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-
-    // Check today first
-    const todayCompleted = tasks.some((t) => {
-      const time = Date.parse(t.startAt)
-      return time >= startOfToday && time < startOfToday + 24 * 60 * 60 * 1000 && t.status === 'completed'
-    })
-
-    let checkDay = todayCompleted ? 0 : 1
-
-    while (checkDay < 365) {
-      const dayStart = startOfToday - checkDay * 24 * 60 * 60 * 1000
-      const dayEnd = dayStart + 24 * 60 * 60 * 1000
-      const hasCompleted = tasks.some((t) => {
-        const time = Date.parse(t.startAt)
-        return time >= dayStart && time < dayEnd && t.status === 'completed'
-      })
-
-      if (hasCompleted) {
-        streak++
-        checkDay++
-      } else {
-        break
-      }
-    }
-
-    return todayCompleted ? streak + 1 : streak
-  }, [tasks, now])
+  const currentStreak = useMemo(
+    () => getDayStreakSummary(tasks, now).streak,
+    [tasks, now],
+  )
 
   // Motivational message based on rate
   const motivationText = useMemo(() => {

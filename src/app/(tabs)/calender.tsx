@@ -10,12 +10,17 @@ import {
   View,
   Pressable,
 } from 'react-native'
+import { TaskCard } from '../../components/task-card'
 import { useTasks } from '../../context/task-context'
+import { TASK_CATEGORY_COLORS as CATEGORY_COLORS } from '../../constants/categories'
+import type { TaskStatus } from '../../types/task'
 import {
-  TASK_CATEGORY_COLORS as CATEGORY_COLORS,
-  TASK_CATEGORY_LABELS as CATEGORY_LABELS,
-} from '../../constants/categories'
-import type { TaskPriority, TaskStatus } from '../../types/task'
+  getTasksForDate,
+  isRecurringTask,
+  isTaskOverdueOnDate,
+  isTaskScheduledOnDate,
+  toLocalDateKey,
+} from '../../utils/task-schedule'
 import { router, type Href } from 'expo-router'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -59,21 +64,6 @@ const MONTHS_GENITIVE = [
   'ноября',
   'декабря',
 ]
-
-const PRIORITY_LABELS: Record<TaskPriority, string> = {
-  low: 'Низкий',
-  medium: 'Средний',
-  high: 'Высокий',
-}
-
-const PRIORITY_COLORS: Record<
-  TaskPriority,
-  { color: string; background: string }
-> = {
-  low: { color: '#18A765', background: '#E8F6EE' },
-  medium: { color: '#D28A16', background: '#FFF3D9' },
-  high: { color: '#D94B4B', background: '#FDECEC' },
-}
 
 function toDateKey(date: Date) {
   const year = date.getFullYear()
@@ -171,46 +161,35 @@ export default function CalendarScreen() {
   const selectedKey = toDateKey(selectedDate)
 
   const dayTasks = useMemo(
-    () =>
-      tasks
-        .filter((task) => {
-          const startKey = toDateKey(new Date(task.startAt))
-          const endKey = toDateKey(new Date(task.endAt))
-          return startKey <= selectedKey && selectedKey <= endKey
-        })
-        .sort(
-          (first, second) =>
-            new Date(first.startAt).getTime() -
-            new Date(second.startAt).getTime(),
-        ),
-    [tasks, selectedKey],
+    () => getTasksForDate(tasks, selectedKey, new Date(currentTime)),
+    [tasks, selectedKey, currentTime],
   )
 
+  /** Returns up to 3 unique category colors for the day (overdue tasks → red). */
   const taskColorsByDate = useMemo(() => {
-    const colors = new Map<string, string>()
+    const now = new Date(currentTime)
+    const colorMap = new Map<string, string[]>()
     for (const { date } of calendarDays) {
       const key = toDateKey(date)
-      const tasksForDate = tasks.filter((task) => {
-        const startKey = toDateKey(new Date(task.startAt))
-        const endKey = toDateKey(new Date(task.endAt))
-        return startKey <= key && key <= endKey
-      })
-      const taskForDate =
-        tasksForDate.find(
-          (task) =>
-            task.status === 'pending' && Date.parse(task.endAt) < currentTime,
-        ) ?? tasksForDate[0]
-      if (taskForDate) {
-        colors.set(
-          key,
-          taskForDate.status === 'pending' &&
-            Date.parse(taskForDate.endAt) < currentTime
-            ? '#D94B4B'
-            : CATEGORY_COLORS[taskForDate.category],
-        )
+      const tasksForDate = tasks.filter((task) =>
+        isTaskScheduledOnDate(task, key),
+      )
+      if (tasksForDate.length === 0) continue
+      const seen = new Set<string>()
+      const palette: string[] = []
+      for (const task of tasksForDate) {
+        const color = isTaskOverdueOnDate(task, key, now)
+          ? '#D94B4B'
+          : CATEGORY_COLORS[task.category]
+        if (!seen.has(color)) {
+          seen.add(color)
+          palette.push(color)
+          if (palette.length === 3) break
+        }
       }
+      colorMap.set(key, palette)
     }
-    return colors
+    return colorMap
   }, [calendarDays, currentTime, tasks])
 
   const changeMonth = (amount: number) => {
@@ -243,6 +222,18 @@ export default function CalendarScreen() {
   }
 
   const handleUpdateStatus = async (id: string, status: TaskStatus) => {
+    const targetTask = tasks.find((item) => item.id === id)
+    if (
+      targetTask &&
+      isRecurringTask(targetTask) &&
+      selectedKey !== toLocalDateKey(new Date(currentTime))
+    ) {
+      Alert.alert(
+        'Повторяющаяся задача',
+        'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+      )
+      return
+    }
     try {
       await updateTask(id, { status })
     } catch (error) {
@@ -327,7 +318,7 @@ export default function CalendarScreen() {
               const key = toDateKey(item.date)
               const isSelected = key === selectedKey
               const isToday = key === toDateKey(new Date(currentTime))
-              const taskColor = taskColorsByDate.get(key)
+              const taskColors = taskColorsByDate.get(key) ?? []
 
               return (
                 <TouchableOpacity
@@ -341,6 +332,7 @@ export default function CalendarScreen() {
                   <View
                     style={[
                       styles.dateCircle,
+                      isToday && !isSelected && styles.dateCircleToday,
                       isSelected && styles.dateCircleSelected,
                     ]}
                   >
@@ -355,12 +347,15 @@ export default function CalendarScreen() {
                       {item.date.getDate()}
                     </Text>
                   </View>
-                  <View
-                    style={[
-                      styles.dot,
-                      { backgroundColor: taskColor ?? 'transparent' },
-                    ]}
-                  />
+                  {/* Coloured category dots — one per unique category */}
+                  <View style={styles.dotsRow}>
+                    {taskColors.map((color) => (
+                      <View
+                        key={color}
+                        style={[styles.dot, { backgroundColor: isSelected ? 'rgba(255,255,255,0.75)' : color }]}
+                      />
+                    ))}
+                  </View>
                 </TouchableOpacity>
               )
             })}
@@ -378,107 +373,28 @@ export default function CalendarScreen() {
           <Text style={styles.message}>Загрузка задач…</Text>
         ) : null}
         {!loading && !storageError && dayTasks.length === 0 ? (
-          <Text style={styles.message}>На этот день задач нет</Text>
+          <View style={styles.emptyCard}>
+            <Ionicons name="calendar-clear-outline" size={26} color="#B4AED0" />
+            <Text style={styles.emptyCardTitle}>На этот день задач нет</Text>
+          </View>
         ) : null}
         {!storageError &&
-          dayTasks.map((task) => {
-            const nextStatus =
-              task.status === 'pending' ? 'completed' : 'pending'
-            const priorityColor = PRIORITY_COLORS[task.priority]
-
-            return (
-              <View key={task.id} style={styles.taskCard}>
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: task.status === 'completed' }}
-                  accessibilityLabel={
-                    task.status === 'completed'
-                      ? `Вернуть задачу ${task.title} в активные`
-                      : `Отметить задачу ${task.title} выполненной`
-                  }
-                  onPress={() => handleUpdateStatus(task.id, nextStatus)}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={
-                      task.status === 'completed'
-                        ? 'checkmark-circle'
-                        : 'ellipse-outline'
-                    }
-                    size={24}
-                    color={task.status === 'completed' ? '#6C5DD3' : '#C9C7D1'}
-                  />
-                </Pressable>
-
-                <View style={styles.taskInfo}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.taskTitle,
-                      task.status === 'completed' && styles.taskTitleCompleted,
-                    ]}
-                  >
-                    {task.title}
-                  </Text>
-                  {task.description ? (
-                    <Text numberOfLines={1} style={styles.taskDescription}>
-                      {task.description}
-                    </Text>
-                  ) : null}
-                  <View style={styles.taskMetaRow}>
-                    <Text style={styles.taskTime}>
-                      {formatTaskSchedule(task.startAt, task.endAt)}
-                    </Text>
-                    <Text style={styles.metaSeparator}>·</Text>
-                    <Text style={styles.taskCategory}>
-                      {CATEGORY_LABELS[task.category]}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.taskSide}>
-                  <View
-                    style={[
-                      styles.priorityBadge,
-                      { backgroundColor: priorityColor.background },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.priorityText,
-                        { color: priorityColor.color },
-                      ]}
-                    >
-                      {PRIORITY_LABELS[task.priority]}
-                    </Text>
-                  </View>
-                  <View style={styles.taskActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Редактировать задачу ${task.title}`}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/create-task',
-                          params: { taskId: task.id },
-                        } as Href)
-                      }
-                      hitSlop={8}
-                    >
-                      <Ionicons name="create-outline" size={18} color="#6C5DD3" />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Удалить задачу ${task.title}`}
-                      onPress={() => handleDeleteTask(task.id)}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="trash-outline" size={18} color="#AAA7B1" />
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-            )
-          })}
+          dayTasks.map((task) => (
+            <View key={task.id} style={styles.taskCardGap}>
+              <TaskCard
+                task={task}
+                timeLabel={formatTaskSchedule(task.startAt, task.endAt)}
+                onToggleStatus={handleUpdateStatus}
+                onEdit={(id) =>
+                  router.push({
+                    pathname: '/create-task',
+                    params: { taskId: id },
+                  } as Href)
+                }
+                onDelete={handleDeleteTask}
+              />
+            </View>
+          ))}
       </ScrollView>
       <Pressable
         accessibilityRole="button"
@@ -543,14 +459,18 @@ const styles = StyleSheet.create({
   cell: {
     width: `${100 / 7}%`,
     alignItems: 'center',
-    paddingVertical: 3,
+    paddingVertical: 4,
+    gap: 3,
   },
   dateCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dateCircleToday: {
+    backgroundColor: '#EDE9FD',
   },
   dateCircleSelected: {
     backgroundColor: ACCENT,
@@ -571,11 +491,15 @@ const styles = StyleSheet.create({
     color: ACCENT,
     fontWeight: '700',
   },
+  dotsRow: {
+    flexDirection: 'row',
+    gap: 3,
+    minHeight: 6,
+  },
   dot: {
-    width: 6,
-    height: 6,
+    width: 5,
+    height: 5,
     borderRadius: 3,
-    marginTop: 2,
   },
   dayLabel: {
     fontSize: 17,
@@ -597,77 +521,23 @@ const styles = StyleSheet.create({
     marginHorizontal: 4,
     marginBottom: 12,
   },
-  taskCard: {
-    flexDirection: 'row',
+  emptyCard: {
     alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    backgroundColor: 'white',
-    borderRadius: 16,
+    justifyContent: 'center',
+    gap: 8,
+    padding: 22,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#EFEDF5',
-    shadowColor: '#211B3A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-    marginBottom: 10,
+    borderColor: '#ECEAF6',
   },
-  taskInfo: {
-    flex: 1,
-    minWidth: 0,
-    gap: 5,
-  },
-  taskTitle: {
-    color: '#292638',
+  emptyCardTitle: {
+    color: '#6C6880',
     fontSize: 14,
-    fontWeight: '700',
-  },
-  taskTitleCompleted: {
-    color: '#8C8995',
-    textDecorationLine: 'line-through',
-  },
-  taskDescription: {
-    color: '#898692',
-    fontSize: 12,
-  },
-  taskMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  taskTime: {
-    color: '#6C5DD3',
-    fontSize: 12,
     fontWeight: '600',
   },
-  metaSeparator: {
-    color: '#B5B2BC',
-    fontSize: 12,
-  },
-  taskCategory: {
-    color: '#777483',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  taskSide: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  priorityBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 9,
-  },
-  priorityText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  taskActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  taskCardGap: {
+    marginBottom: 12,
   },
   addButton: {
     position: 'absolute',
