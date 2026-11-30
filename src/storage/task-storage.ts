@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { isTaskCategory } from '../constants/categories'
 import type {
   NewTask,
   Task,
-  TaskCategory,
   TaskPriority,
   TaskStatus,
 } from '../types/task'
@@ -46,10 +46,6 @@ async function ensureTaskScopeMigration(): Promise<void> {
     })
   }
   await taskScopeMigration
-}
-
-function isTaskCategory(value: unknown): value is TaskCategory {
-  return value === 'health' || value === 'study' || value === 'personal'
 }
 
 function isTaskPriority(value: unknown): value is TaskPriority {

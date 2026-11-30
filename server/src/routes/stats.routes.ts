@@ -37,7 +37,16 @@ export const statsRoutes: FastifyPluginAsync = async (fastify) => {
     const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0
 
     // Category breakdown
-    const categories: TaskCategory[] = ['health', 'study', 'personal']
+    const categories: TaskCategory[] = [
+      'health',
+      'study',
+      'work',
+      'personal',
+      'finance',
+      'home',
+      'sport',
+      'shopping',
+    ]
     const categoryStats = categories.map((cat) => {
       const catTasks = tasks.filter((t) => t.category === cat)
       const catCompleted = catTasks.filter((t) => t.status === 'completed').length

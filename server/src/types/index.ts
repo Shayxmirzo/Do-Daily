@@ -1,6 +1,14 @@
 import type { FastifyRequest } from 'fastify'
 
-export type TaskCategory = 'health' | 'study' | 'personal'
+export type TaskCategory =
+  | 'health'
+  | 'study'
+  | 'work'
+  | 'personal'
+  | 'finance'
+  | 'home'
+  | 'sport'
+  | 'shopping'
 export type TaskStatus = 'pending' | 'completed' | 'failed'
 
 export interface UserPayload {

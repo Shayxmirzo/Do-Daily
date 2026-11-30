@@ -1,6 +1,6 @@
 import { Image } from 'expo-image'
 
-const logoSource = require('../../assets/Глянцевый календарь с галочкой.png')
+const logoSource = require('../../assets/icon.png')
 
 type AppLogoProps = {
   size?: number

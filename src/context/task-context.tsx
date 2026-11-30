@@ -3,14 +3,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PropsWithChildren,
 } from 'react'
 import { supabase } from '../api/supabase'
+import { syncActiveTaskNotification } from '../services/task-notifications'
 import { createTaskRecord, loadTasks, saveTasks } from '../storage/task-storage'
 import type { NewTask, Task, TaskPriority } from '../types/task'
 import { useAuth } from './auth-context'
+import { useUserProfile } from './user-profile-context'
 
 type TaskContextValue = {
   tasks: Task[]
@@ -23,6 +26,9 @@ type TaskContextValue = {
 }
 
 const TaskContext = createContext<TaskContextValue | null>(null)
+const EMPTY_TASKS: Task[] = []
+const TASK_SELECT_COLUMNS =
+  'id, user_id, title, description, category, priority, status, start_at, end_at'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error
@@ -67,6 +73,7 @@ function mergeTasks(remoteTasks: Task[], localTasks: Task[]): Task[] {
 
 export function TaskProvider({ children }: PropsWithChildren) {
   const { user } = useAuth()
+  const { profile } = useUserProfile()
   const userId = user?.id ?? null
   const activeUserIdRef = useRef(userId)
   const [tasks, setTasks] = useState<Task[]>([])
@@ -123,7 +130,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
       if (userId) {
         const { data, error } = await supabase
           .from('tasks')
-          .select('*')
+          .select(TASK_SELECT_COLUMNS)
           .eq('user_id', userId)
           .order('start_at', { ascending: true })
 
@@ -149,39 +156,46 @@ export function TaskProvider({ children }: PropsWithChildren) {
     loadedUserIdRef.current = undefined
 
     loadTasks(ownerId)
-      .then(async (local) => {
+      .then((local) => {
         if (!active) return
         setTasks(local)
         setTasksUserId(ownerId)
         loadedUserIdRef.current = ownerId
+        setLoading(false)
 
-        if (ownerId) {
-          const { data, error } = await supabase
-            .from('tasks')
-            .select('*')
-            .eq('user_id', ownerId)
-            .order('start_at', { ascending: true })
+        if (!ownerId) return
 
-          if (error) {
-            console.warn('[TaskSync] Supabase fetch error:', error.message)
-          } else if (data && active) {
-            const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
-            await enqueueMutation(ownerId, async () => {
-              if (!active) return
-              const latestLocal = await loadTasks(ownerId)
-              await persistTasks(mergeTasks(remoteTasks, latestLocal), ownerId)
-            })
+        // Sync remote tasks in the background so cached tasks render immediately.
+        void (async () => {
+          try {
+            const { data, error } = await supabase
+              .from('tasks')
+              .select(TASK_SELECT_COLUMNS)
+              .eq('user_id', ownerId)
+              .order('start_at', { ascending: true })
+
+            if (!active) return
+            if (error) {
+              console.warn('[TaskSync] Supabase fetch error:', error.message)
+              return
+            }
+            if (data) {
+              const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
+              await enqueueMutation(ownerId, async () => {
+                if (!active) return
+                const latestLocal = await loadTasks(ownerId)
+                await persistTasks(mergeTasks(remoteTasks, latestLocal), ownerId)
+              })
+            }
+          } catch (error: unknown) {
+            console.warn('[TaskSync] Supabase sync failed:', errorMessage(error))
           }
-        }
+        })()
       })
       .catch((error: unknown) => {
         if (active) {
           setTasksUserId(ownerId)
           setStorageErrorState({ ownerId, message: errorMessage(error) })
-        }
-      })
-      .finally(() => {
-        if (active) {
           setLoading(false)
         }
       })
@@ -352,23 +366,45 @@ export function TaskProvider({ children }: PropsWithChildren) {
     [userId, enqueueMutation, persistTasks],
   )
 
-  const visibleTasks = tasksUserId === userId ? tasks : []
-
-  return (
-    <TaskContext.Provider
-      value={{
-        tasks: visibleTasks,
-        loading: loading || tasksUserId !== userId,
-        storageError,
-        addTask,
-        updateTask,
-        deleteTask,
-        refreshTasks,
-      }}
-    >
-      {children}
-    </TaskContext.Provider>
+  const visibleTasks = useMemo(
+    () => (tasksUserId === userId ? tasks : EMPTY_TASKS),
+    [tasks, tasksUserId, userId],
   )
+
+  const isLoading = loading || tasksUserId !== userId
+
+  useEffect(() => {
+    if (isLoading) return
+    void syncActiveTaskNotification(
+      visibleTasks,
+      profile.notificationsEnabled,
+    ).catch((error: unknown) => {
+      console.warn('[Notifications] Sync failed:', errorMessage(error))
+    })
+  }, [isLoading, visibleTasks, profile.notificationsEnabled])
+
+  const value = useMemo(
+    () => ({
+      tasks: visibleTasks,
+      loading: isLoading,
+      storageError,
+      addTask,
+      updateTask,
+      deleteTask,
+      refreshTasks,
+    }),
+    [
+      visibleTasks,
+      isLoading,
+      storageError,
+      addTask,
+      updateTask,
+      deleteTask,
+      refreshTasks,
+    ],
+  )
+
+  return <TaskContext.Provider value={value}>{children}</TaskContext.Provider>
 }
 
 export function useTasks(): TaskContextValue {

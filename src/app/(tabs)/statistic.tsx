@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '../../context/task-context'
+import { TASK_CATEGORIES, TASK_CATEGORY_VALUES } from '../../constants/categories'
 import type { TaskCategory } from '../../types/task'
 
 type TimeFilter = 'day' | 'week' | 'month' | 'all'
@@ -22,29 +23,15 @@ const filterOptions: { id: TimeFilter; label: string }[] = [
   { id: 'all', label: 'Всё время' },
 ]
 
-const categoryConfig: Record<
+const categoryConfig = Object.fromEntries(
+  TASK_CATEGORIES.map((item) => [
+    item.category,
+    { label: item.label, icon: item.icon, color: item.color, bg: item.background },
+  ]),
+) as Record<
   TaskCategory,
   { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
-> = {
-  health: {
-    label: 'Здоровье',
-    icon: 'heart-outline',
-    color: '#18A765',
-    bg: '#E8F6EE',
-  },
-  study: {
-    label: 'Учёба',
-    icon: 'book-outline',
-    color: '#7557E8',
-    bg: '#F0ECFF',
-  },
-  personal: {
-    label: 'Личное',
-    icon: 'person-outline',
-    color: '#E78A20',
-    bg: '#FFF3E5',
-  },
-}
+>
 
 const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
 
@@ -95,8 +82,7 @@ export default function StatisticScreen() {
 
   // Category breakdown
   const categoryStats = useMemo(() => {
-    const categories: TaskCategory[] = ['health', 'study', 'personal']
-    return categories.map((cat) => {
+    return TASK_CATEGORY_VALUES.map((cat) => {
       const catTasks = filteredTasks.filter((t) => t.category === cat)
       const catCompleted = catTasks.filter((t) => t.status === 'completed').length
       const percent = catTasks.length > 0 ? Math.round((catCompleted / catTasks.length) * 100) : 0

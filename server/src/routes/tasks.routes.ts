@@ -3,10 +3,21 @@ import { z } from 'zod'
 import { supabaseAdmin } from '../config/supabase.js'
 import { requireAuth } from '../middleware/auth.js'
 
+const taskCategorySchema = z.enum([
+  'health',
+  'study',
+  'work',
+  'personal',
+  'finance',
+  'home',
+  'sport',
+  'shopping',
+])
+
 const createTaskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   description: z.string().max(1000).default(''),
-  category: z.enum(['health', 'study', 'personal']).default('study'),
+  category: taskCategorySchema.default('study'),
   start_at: z.string().datetime({ message: 'start_at must be an ISO timestamp' }),
   end_at: z.string().datetime({ message: 'end_at must be an ISO timestamp' }),
 })
@@ -14,7 +25,7 @@ const createTaskSchema = z.object({
 const updateTaskSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).optional(),
-  category: z.enum(['health', 'study', 'personal']).optional(),
+  category: taskCategorySchema.optional(),
   status: z.enum(['pending', 'completed', 'failed']).optional(),
   start_at: z.string().datetime().optional(),
   end_at: z.string().datetime().optional(),
@@ -22,7 +33,7 @@ const updateTaskSchema = z.object({
 
 const taskQuerySchema = z.object({
   status: z.enum(['pending', 'completed', 'failed']).optional(),
-  category: z.enum(['health', 'study', 'personal']).optional(),
+  category: taskCategorySchema.optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 })

@@ -18,7 +18,8 @@ import { AppLogo } from '../../components/app-logo'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
-import type { TaskCategory, TaskPriority, TaskStatus } from '../../types/task'
+import { TASK_CATEGORY_LABELS as categoryLabels } from '../../constants/categories'
+import type { TaskPriority, TaskStatus } from '../../types/task'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const MONTHS_RU = [
@@ -35,12 +36,6 @@ const MONTHS_RU = [
   'Ноябрь',
   'Декабрь',
 ]
-
-const categoryLabels: Record<TaskCategory, string> = {
-  health: 'Здоровье',
-  study: 'Учёба',
-  personal: 'Личное',
-}
 
 const priorityLabels: Record<TaskPriority, string> = {
   low: 'Низкий',

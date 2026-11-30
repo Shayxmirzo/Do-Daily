@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PropsWithChildren,
@@ -107,16 +108,19 @@ export function UserProfileProvider({ children }: PropsWithChildren) {
 
   const currentState = state.ownerId === userId ? state : null
 
+  const value = useMemo(
+    () => ({
+      profile: currentState?.profile ?? defaultUserProfile,
+      loading: currentState?.loading ?? true,
+      error: currentState?.error ?? null,
+      refreshProfile,
+      saveProfile,
+    }),
+    [currentState, refreshProfile, saveProfile],
+  )
+
   return (
-    <UserProfileContext.Provider
-      value={{
-        profile: currentState?.profile ?? { ...defaultUserProfile },
-        loading: currentState?.loading ?? true,
-        error: currentState?.error ?? null,
-        refreshProfile,
-        saveProfile,
-      }}
-    >
+    <UserProfileContext.Provider value={value}>
       {children}
     </UserProfileContext.Provider>
   )

@@ -11,7 +11,11 @@ import {
   Pressable,
 } from 'react-native'
 import { useTasks } from '../../context/task-context'
-import type { TaskCategory, TaskPriority, TaskStatus } from '../../types/task'
+import {
+  TASK_CATEGORY_COLORS as CATEGORY_COLORS,
+  TASK_CATEGORY_LABELS as CATEGORY_LABELS,
+} from '../../constants/categories'
+import type { TaskPriority, TaskStatus } from '../../types/task'
 import { router, type Href } from 'expo-router'
 
 const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -55,18 +59,6 @@ const MONTHS_GENITIVE = [
   'ноября',
   'декабря',
 ]
-
-const CATEGORY_COLORS: Record<TaskCategory, string> = {
-  health: '#18A765',
-  study: '#7557E8',
-  personal: '#E78A20',
-}
-
-const CATEGORY_LABELS: Record<TaskCategory, string> = {
-  health: 'Здоровье',
-  study: 'Учёба',
-  personal: 'Личное',
-}
 
 const PRIORITY_LABELS: Record<TaskPriority, string> = {
   low: 'Низкий',

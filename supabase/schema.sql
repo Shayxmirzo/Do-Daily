@@ -4,7 +4,16 @@
 
 -- 1. ENUMS
 do $$ begin
-    create type public.task_category as enum ('health', 'study', 'personal');
+    create type public.task_category as enum (
+        'health',
+        'study',
+        'work',
+        'personal',
+        'finance',
+        'home',
+        'sport',
+        'shopping'
+    );
 exception
     when duplicate_object then null;
 end $$;

@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '../context/task-context'
+import { TASK_CATEGORIES } from '../constants/categories'
 import type { Task, TaskCategory, TaskPriority } from '../types/task'
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -30,11 +31,7 @@ const MONTHS = [
   'Декабрь',
 ]
 
-const taskTypes = [
-  { category: 'health', label: 'Здоровье', icon: 'heart-outline', color: '#18A765', background: '#E8F6EE' },
-  { category: 'study', label: 'Учёба', icon: 'book-outline', color: '#7557E8', background: '#F0ECFF' },
-  { category: 'personal', label: 'Личное', icon: 'person-outline', color: '#E78A20', background: '#FFF3E5' },
-] as const
+const taskTypes = TASK_CATEGORIES
 
 const priorities: {
   value: TaskPriority
@@ -494,7 +491,7 @@ function TaskForm({ task }: { task?: Task }) {
             <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
               Категория
             </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {taskTypes.map((type) => {
                 const isSelected = selectedType === type.category
 
@@ -505,11 +502,13 @@ function TaskForm({ task }: { task?: Task }) {
                     accessibilityState={{ selected: isSelected }}
                     onPress={() => setSelectedType(type.category)}
                     style={{
-                      flex: 1,
-                      minHeight: 78,
+                      width: '22.8%',
+                      minWidth: 74,
+                      minHeight: 74,
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 6,
+                      paddingHorizontal: 4,
                       borderRadius: 14,
                       borderWidth: isSelected ? 2 : 1,
                       borderColor: isSelected ? type.color : 'transparent',

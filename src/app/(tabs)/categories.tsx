@@ -1,4 +1,8 @@
 import { useTasks } from '@/context/task-context'
+import {
+  TASK_CATEGORIES,
+  TASK_CATEGORY_LABELS as categoryLabels,
+} from '../../constants/categories'
 import type { TaskCategory, TaskPriority, TaskStatus } from '../../types/task'
 import Ionicons from "@expo/vector-icons/Ionicons"
 import { router, type Href } from "expo-router"
@@ -10,9 +14,10 @@ type PriorityFilter = TaskPriority | 'all'
 
 const categoryFilters: { value: CategoryFilter; label: string }[] = [
   { value: 'all', label: 'Все' },
-  { value: 'health', label: 'Здоровье' },
-  { value: 'study', label: 'Учёба' },
-  { value: 'personal', label: 'Личное' },
+  ...TASK_CATEGORIES.map((item) => ({
+    value: item.category,
+    label: item.label,
+  })),
 ]
 
 const priorityFilters: { value: PriorityFilter; label: string }[] = [
@@ -21,12 +26,6 @@ const priorityFilters: { value: PriorityFilter; label: string }[] = [
   { value: 'medium', label: 'Средний' },
   { value: 'high', label: 'Высокий' },
 ]
-
-const categoryLabels: Record<TaskCategory, string> = {
-  health: 'Здоровье',
-  study: 'Учёба',
-  personal: 'Личное',
-}
 
 const priorityLabels: Record<TaskPriority, string> = {
   low: 'Низкий',
