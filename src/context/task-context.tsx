@@ -56,11 +56,18 @@ interface SupabaseTaskRow {
   updated_at: string
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isUuid(id: string): boolean {
+  return UUID_REGEX.test(id)
+}
+
 function mapRowToTask(row: SupabaseTaskRow): Task {
   return {
     id: row.id,
-    title: row.title,
-    description: row.description,
+    title: row.title ?? '',
+    description: row.description ?? '',
     category: row.category,
     priority: row.priority || 'medium',
     scheduleType: row.schedule_type || 'once',
@@ -70,6 +77,53 @@ function mapRowToTask(row: SupabaseTaskRow): Task {
     startAt: row.start_at,
     endAt: row.end_at,
   }
+}
+
+async function insertTaskInCloud(task: Task, ownerId: string): Promise<Task | null> {
+  let result = await supabase
+    .from('tasks')
+    .insert({
+      user_id: ownerId,
+      title: task.title,
+      description: task.description,
+      category: task.category,
+      priority: task.priority || 'medium',
+      schedule_type: task.scheduleType,
+      last_completed_date: task.lastCompletedDate ?? null,
+      streak: task.streak ?? 0,
+      start_at: task.startAt,
+      end_at: task.endAt,
+      status: task.status,
+    })
+    .select()
+    .single()
+
+  if (result.error?.message?.includes('column')) {
+    result = await supabase
+      .from('tasks')
+      .insert({
+        user_id: ownerId,
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        priority: task.priority || 'medium',
+        start_at: task.startAt,
+        end_at: task.endAt,
+        status: task.status,
+      })
+      .select()
+      .single()
+  }
+
+  if (result.error || !result.data) {
+    console.warn(
+      '[TaskSync] Cloud insert failed; task was saved locally:',
+      result.error?.message || 'No task was returned.',
+    )
+    return null
+  }
+
+  return mapRowToTask(result.data as SupabaseTaskRow)
 }
 
 function mergeTasks(remoteTasks: Task[], localTasks: Task[]): Task[] {
@@ -129,6 +183,69 @@ export function TaskProvider({ children }: PropsWithChildren) {
     [],
   )
 
+  const syncRemoteTasks = useCallback(
+    async (ownerId: string, isCancelled?: () => boolean) => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('*')
+        .eq('user_id', ownerId)
+        .order('start_at', { ascending: true })
+
+      if (isCancelled?.()) return
+      if (error) {
+        console.warn('[TaskSync] Supabase fetch error:', error.message)
+        return
+      }
+      if (!data) return
+
+      const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
+      let localOnlyTasks: Task[] = []
+
+      await enqueueMutation(ownerId, async () => {
+        if (isCancelled?.()) return
+        const latestLocal = await loadTasks(ownerId)
+        localOnlyTasks = latestLocal.filter((task) => !isUuid(task.id))
+        const { tasks: merged } = resetRecurringTasksForDate(
+          mergeTasks(remoteTasks, latestLocal),
+        )
+        await persistTasks(merged, ownerId)
+      })
+
+      // Upload any tasks created offline or before cloud permissions were ready
+      for (const localTask of localOnlyTasks) {
+        if (isCancelled?.()) return
+        try {
+          const syncedTask = await insertTaskInCloud(localTask, ownerId)
+          if (!syncedTask || isCancelled?.()) continue
+
+          await enqueueMutation(ownerId, async () => {
+            if (isCancelled?.()) return
+            const latestLocal = await loadTasks(ownerId)
+            const currentTask = latestLocal.find(
+              (savedTask) => savedTask.id === localTask.id,
+            )
+            if (!currentTask) return
+
+            await persistTasks(
+              latestLocal.map((savedTask) =>
+                savedTask.id === localTask.id
+                  ? { ...syncedTask, ...currentTask, id: syncedTask.id }
+                  : savedTask,
+              ),
+              ownerId,
+            )
+          })
+        } catch (cloudError) {
+          console.warn(
+            '[TaskSync] Could not upload local task:',
+            errorMessage(cloudError),
+          )
+        }
+      }
+    },
+    [enqueueMutation, persistTasks],
+  )
+
   const refreshTasks = useCallback(async () => {
     try {
       await enqueueMutation(userId, async () => {
@@ -138,29 +255,12 @@ export function TaskProvider({ children }: PropsWithChildren) {
       })
 
       if (userId) {
-        const { data, error } = await supabase
-          .from('tasks')
-          .select('*')
-          .eq('user_id', userId)
-          .order('start_at', { ascending: true })
-
-        if (error) {
-          console.warn('[TaskSync] Supabase fetch error:', error.message)
-        } else if (data) {
-          const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
-          await enqueueMutation(userId, async () => {
-            const local = await loadTasks(userId)
-            const { tasks: merged } = resetRecurringTasksForDate(
-              mergeTasks(remoteTasks, local),
-            )
-            await persistTasks(merged, userId)
-          })
-        }
+        await syncRemoteTasks(userId)
       }
     } catch (error) {
       setStorageErrorState({ ownerId: userId, message: errorMessage(error) })
     }
-  }, [enqueueMutation, persistTasks, userId])
+  }, [enqueueMutation, persistTasks, syncRemoteTasks, userId])
 
   useEffect(() => {
     let active = true
@@ -185,34 +285,9 @@ export function TaskProvider({ children }: PropsWithChildren) {
         if (!ownerId) return
 
         // Sync remote tasks in the background so cached tasks render immediately.
-        void (async () => {
-          try {
-            const { data, error } = await supabase
-              .from('tasks')
-              .select('*')
-              .eq('user_id', ownerId)
-              .order('start_at', { ascending: true })
-
-            if (!active) return
-            if (error) {
-              console.warn('[TaskSync] Supabase fetch error:', error.message)
-              return
-            }
-            if (data) {
-              const remoteTasks = (data as SupabaseTaskRow[]).map(mapRowToTask)
-              await enqueueMutation(ownerId, async () => {
-                if (!active) return
-                const latestLocal = await loadTasks(ownerId)
-                const { tasks: merged } = resetRecurringTasksForDate(
-                  mergeTasks(remoteTasks, latestLocal),
-                )
-                await persistTasks(merged, ownerId)
-              })
-            }
-          } catch (error: unknown) {
-            console.warn('[TaskSync] Supabase sync failed:', errorMessage(error))
-          }
-        })()
+        void syncRemoteTasks(ownerId, () => !active).catch((error: unknown) => {
+          console.warn('[TaskSync] Supabase sync failed:', errorMessage(error))
+        })
       })
       .catch((error: unknown) => {
         if (active) {
@@ -225,7 +300,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
     return () => {
       active = false
     }
-  }, [enqueueMutation, persistTasks, userId])
+  }, [enqueueMutation, persistTasks, syncRemoteTasks, userId])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -259,45 +334,9 @@ export function TaskProvider({ children }: PropsWithChildren) {
 
         if (!userId) return task
 
-        let data: SupabaseTaskRow | null
-        let error: { message: string } | null
+        let syncedTask: Task | null = null
         try {
-          let result = await supabase
-            .from('tasks')
-            .insert({
-              user_id: userId,
-              title: input.title,
-              description: input.description,
-              category: input.category,
-              priority: input.priority || 'medium',
-              schedule_type: task.scheduleType,
-              last_completed_date: task.lastCompletedDate ?? null,
-              streak: task.streak ?? 0,
-              start_at: input.startAt,
-              end_at: input.endAt,
-              status: 'pending',
-            })
-            .select()
-            .single()
-
-          if (result.error?.message?.includes('column')) {
-            result = await supabase
-              .from('tasks')
-              .insert({
-                user_id: userId,
-                title: input.title,
-                description: input.description,
-                category: input.category,
-                priority: input.priority || 'medium',
-                start_at: input.startAt,
-                end_at: input.endAt,
-                status: 'pending',
-              })
-              .select()
-              .single()
-          }
-          data = result.data as SupabaseTaskRow | null
-          error = result.error
+          syncedTask = await insertTaskInCloud(task, userId)
         } catch (cloudError) {
           console.warn(
             '[TaskSync] Cloud insert failed; task was saved locally:',
@@ -306,15 +345,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
           return task
         }
 
-        if (error || !data) {
-          console.warn(
-            '[TaskSync] Cloud insert failed; task was saved locally:',
-            error?.message || 'No task was returned.',
-          )
+        if (!syncedTask) {
           return task
         }
 
-        const syncedTask = mapRowToTask(data)
         await enqueueMutation(userId, async () => {
           const local = await loadTasks(userId)
           const currentTask = local.find(
@@ -365,7 +399,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
           )
         })
 
-        if (userId) {
+        if (userId && isUuid(id)) {
           const basePayload: Record<string, unknown> = {}
           if (resolvedChanges.title !== undefined) basePayload.title = resolvedChanges.title
           if (resolvedChanges.description !== undefined) basePayload.description = resolvedChanges.description
@@ -429,7 +463,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
           )
         })
 
-        if (userId) {
+        if (userId && isUuid(id)) {
           try {
             const { error } = await supabase
               .from('tasks')

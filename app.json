@@ -16,7 +16,10 @@
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/icon.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "single",
@@ -53,9 +56,9 @@
         }
       },
       "eas": {
-        "projectId": "bcef67e5-c7e9-4f93-9f3d-877c65e87fd2"
+        "projectId": "022d1f90-cf09-4610-ab7f-7b92355c8f49"
       }
     },
-    "owner": "shayxmirzo123"
+    "owner": "abdulbosit007"
   }
 }

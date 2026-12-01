@@ -128,6 +128,16 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
+-- Backfill profiles for users created before trigger existed
+insert into public.profiles (id, email, name, avatar_emoji)
+select
+  u.id,
+  u.email,
+  coalesce(u.raw_user_meta_data->>'name', split_part(u.email, '@', 1), 'Пользователь'),
+  '⚡'
+from auth.users u
+on conflict (id) do nothing;
+
 -- Auto-update updated_at timestamp
 create or replace function public.update_updated_at_column()
 returns trigger as $$
@@ -158,6 +168,11 @@ drop policy if exists "Profiles select policy" on public.profiles;
 create policy "Profiles select policy"
   on public.profiles for select
   using (auth.uid() = id);
+
+drop policy if exists "Profiles insert policy" on public.profiles;
+create policy "Profiles insert policy"
+  on public.profiles for insert
+  with check (auth.uid() = id);
 
 drop policy if exists "Profiles update policy" on public.profiles;
 create policy "Profiles update policy"
@@ -201,7 +216,14 @@ create policy "User achievements insert policy"
   on public.user_achievements for insert
   with check (auth.uid() = user_id);
 
--- 7. AVATARS STORAGE BUCKET & POLICIES
+-- 7. TABLE GRANTS FOR SUPABASE API ROLES
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.tasks to authenticated;
+grant select on public.achievements to anon, authenticated;
+grant select, insert on public.user_achievements to authenticated;
+
+-- 8. AVATARS STORAGE BUCKET & POLICIES
 insert into storage.buckets (id, name, public)
 values ('avatars', 'avatars', true)
 on conflict (id) do update set public = true;

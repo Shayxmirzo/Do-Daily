@@ -74,6 +74,49 @@ export const defaultUserProfile: UserProfile = {
   streak: 0,
 }
 
+async function syncProfileRowToCloud(profile: UserProfile, user: User): Promise<void> {
+  const basePayload = {
+    id: user.id,
+    name: profile.name,
+    email: profile.email || user.email || null,
+    bio: profile.bio,
+    avatar_emoji: profile.avatarEmoji,
+    daily_goal: profile.dailyGoal,
+    notifications_enabled: profile.notificationsEnabled,
+    sounds_enabled: profile.soundsEnabled,
+    updated_at: new Date().toISOString(),
+  }
+
+  let { error } = await supabase
+    .from('profiles')
+    .upsert(
+      {
+        ...basePayload,
+        avatar_url: profile.avatarUrl ?? null,
+      },
+      { onConflict: 'id' },
+    )
+    .select('id')
+    .maybeSingle()
+
+  // Fallback when avatar_url migration has not yet been applied in Supabase
+  if (error && error.message.toLowerCase().includes('avatar_url')) {
+    const retry = await supabase
+      .from('profiles')
+      .upsert(basePayload, { onConflict: 'id' })
+      .select('id')
+      .maybeSingle()
+    error = retry.error
+  }
+
+  if (error) {
+    console.warn(
+      '[ProfileSync] Cloud save failed; profile was saved locally:',
+      error.message,
+    )
+  }
+}
+
 export async function loadUserProfile(user?: User | null): Promise<UserProfile> {
   await ensureProfileScopeMigration()
   const userProfileKey = getUserProfileKey(user)
@@ -126,7 +169,7 @@ export async function loadUserProfile(user?: User | null): Promise<UserProfile> 
         .from('profiles')
         .select('*')
         .eq('id', user.id)
-        .single()
+        .maybeSingle()
 
       if (!error && data) {
         let nextAvatarUri = profile.avatarUri ?? null
@@ -166,6 +209,9 @@ export async function loadUserProfile(user?: User | null): Promise<UserProfile> 
           streak: data.streak ?? profile.streak,
         }
         await AsyncStorage.setItem(userProfileKey, JSON.stringify(profile))
+      } else if (!error && !data) {
+        // Ensure a profile row exists in Supabase for older accounts so tasks FK never fails
+        await syncProfileRowToCloud(profile, user)
       } else if (error) {
         console.warn(
           '[ProfileSync] Could not fetch profile; using its local cache:',
@@ -191,49 +237,7 @@ export async function saveUserProfile(profile: UserProfile, user?: User | null):
   // Sync to Supabase if logged in
   if (user?.id) {
     try {
-      const basePayload = {
-        name: profile.name,
-        email: profile.email || user.email,
-        bio: profile.bio,
-        avatar_emoji: profile.avatarEmoji,
-        daily_goal: profile.dailyGoal,
-        notifications_enabled: profile.notificationsEnabled,
-        sounds_enabled: profile.soundsEnabled,
-        updated_at: new Date().toISOString(),
-      }
-
-      let { data, error } = await supabase
-        .from('profiles')
-        .update({
-          ...basePayload,
-          avatar_url: profile.avatarUrl ?? null,
-        })
-        .eq('id', user.id)
-        .select('id')
-        .maybeSingle()
-
-      // Fallback when avatar_url migration has not yet been applied in Supabase
-      if (error && error.message.toLowerCase().includes('avatar_url')) {
-        const retry = await supabase
-          .from('profiles')
-          .update(basePayload)
-          .eq('id', user.id)
-          .select('id')
-          .maybeSingle()
-        data = retry.data
-        error = retry.error
-      }
-
-      if (error) {
-        console.warn(
-          '[ProfileSync] Cloud save failed; profile was saved locally:',
-          error.message,
-        )
-      } else if (!data) {
-        console.warn(
-          '[ProfileSync] Cloud save skipped; no profile row exists for this account.',
-        )
-      }
+      await syncProfileRowToCloud(profile, user)
     } catch (error) {
       console.warn(
         '[ProfileSync] Cloud save failed; profile was saved locally:',
