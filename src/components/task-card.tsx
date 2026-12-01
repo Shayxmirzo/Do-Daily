@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import {
   TASK_CATEGORIES,
@@ -42,10 +43,13 @@ const CATEGORY_META = Object.fromEntries(
 >
 
 export function formatTaskClock(value: string): string {
-  return new Date(value).toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return '--:--'
+  }
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
 }
 
 export interface TaskCardProps {
@@ -58,7 +62,7 @@ export interface TaskCardProps {
 }
 
 /** Elegant unified task card shared across Home, Tasks, and Calendar screens. */
-export function TaskCard({
+export const TaskCard = memo(function TaskCard({
   task,
   timeLabel,
   showCategoryBadge = true,
@@ -265,7 +269,7 @@ export function TaskCard({
       </View>
     </Pressable>
   )
-}
+})
 
 const styles = StyleSheet.create({
   card: {

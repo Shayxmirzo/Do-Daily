@@ -126,6 +126,83 @@ async function insertTaskInCloud(task: Task, ownerId: string): Promise<Task | nu
   return mapRowToTask(result.data as SupabaseTaskRow)
 }
 
+function buildTaskUpdatePayloads(changes: Partial<Omit<Task, 'id'>>) {
+  const basePayload: Record<string, unknown> = {}
+  if (changes.title !== undefined) basePayload.title = changes.title
+  if (changes.description !== undefined) basePayload.description = changes.description
+  if (changes.category !== undefined) basePayload.category = changes.category
+  if (changes.priority !== undefined) basePayload.priority = changes.priority
+  if (changes.status !== undefined) basePayload.status = changes.status
+  if (changes.startAt !== undefined) basePayload.start_at = changes.startAt
+  if (changes.endAt !== undefined) basePayload.end_at = changes.endAt
+
+  const extendedPayload: Record<string, unknown> = { ...basePayload }
+  if (changes.scheduleType !== undefined) {
+    extendedPayload.schedule_type = changes.scheduleType
+  }
+  if (changes.lastCompletedDate !== undefined) {
+    extendedPayload.last_completed_date = changes.lastCompletedDate
+  }
+  if (changes.streak !== undefined) {
+    extendedPayload.streak = changes.streak
+  }
+
+  return { basePayload, extendedPayload }
+}
+
+async function syncTaskUpdateInCloud(
+  id: string,
+  changes: Partial<Omit<Task, 'id'>>,
+  ownerId: string,
+): Promise<void> {
+  const { basePayload, extendedPayload } = buildTaskUpdatePayloads(changes)
+  if (Object.keys(extendedPayload).length === 0) return
+
+  try {
+    let { error } = await supabase
+      .from('tasks')
+      .update(extendedPayload)
+      .eq('id', id)
+      .eq('user_id', ownerId)
+
+    if (error?.message?.includes('column') && Object.keys(basePayload).length > 0) {
+      const fallback = await supabase
+        .from('tasks')
+        .update(basePayload)
+        .eq('id', id)
+        .eq('user_id', ownerId)
+      error = fallback.error
+    }
+
+    if (error) {
+      console.warn('[TaskSync] Cloud update failed:', error.message)
+    }
+  } catch (error) {
+    console.warn(
+      '[TaskSync] Cloud update failed; task was saved locally:',
+      errorMessage(error),
+    )
+  }
+}
+
+async function syncTaskDeleteInCloud(id: string, ownerId: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from('tasks')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', ownerId)
+    if (error) {
+      console.warn('[TaskSync] Cloud delete failed:', error.message)
+    }
+  } catch (error) {
+    console.warn(
+      '[TaskSync] Cloud delete failed; task was deleted locally:',
+      errorMessage(error),
+    )
+  }
+}
+
 function mergeTasks(remoteTasks: Task[], localTasks: Task[]): Task[] {
   const tasksById = new Map(remoteTasks.map((task) => [task.id, task]))
   for (const task of localTasks) {
@@ -151,18 +228,126 @@ export function TaskProvider({ children }: PropsWithChildren) {
   const storageError =
     storageErrorState?.ownerId === userId ? storageErrorState.message : null
   const loadedUserIdRef = useRef<string | null | undefined>(undefined)
+  const tasksStateRef = useRef<{ ownerId: string | null | undefined; tasks: Task[] }>({
+    ownerId: undefined,
+    tasks: EMPTY_TASKS,
+  })
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve())
+
+  const setMemoryTasks = useCallback(
+    (updatedTasks: Task[], ownerId: string | null) => {
+      if (activeUserIdRef.current !== ownerId) return
+      tasksStateRef.current = { ownerId, tasks: updatedTasks }
+      setTasks(updatedTasks)
+      setTasksUserId(ownerId)
+      setStorageErrorState(null)
+    },
+    [],
+  )
 
   const persistTasks = useCallback(
     async (updatedTasks: Task[], ownerId: string | null) => {
+      setMemoryTasks(updatedTasks, ownerId)
       await saveTasks(updatedTasks, ownerId)
-      if (activeUserIdRef.current === ownerId) {
-        setTasks(updatedTasks)
-        setTasksUserId(ownerId)
-        setStorageErrorState(null)
-      }
+    },
+    [setMemoryTasks],
+  )
+
+  const enqueueDiskWrite = useCallback(
+    (ownerId: string | null, snapshot: Task[]) => {
+      const result = mutationQueueRef.current.then(() =>
+        saveTasks(snapshot, ownerId),
+      )
+      mutationQueueRef.current = result.then(
+        () => undefined,
+        () => undefined,
+      )
+      return result
     },
     [],
+  )
+
+  const applyOptimisticUpdate = useCallback(
+    <T,>(
+      ownerId: string | null,
+      updater: (currentTasks: Task[]) => { nextTasks: Task[]; value: T },
+    ): { value: T; persistPromise: Promise<void> } => {
+      if (loadedUserIdRef.current !== ownerId) {
+        throw new Error('Tasks are still loading or could not be loaded.')
+      }
+
+      const currentTasks =
+        tasksStateRef.current.ownerId === ownerId
+          ? tasksStateRef.current.tasks
+          : EMPTY_TASKS
+      const { nextTasks, value } = updater(currentTasks)
+      setMemoryTasks(nextTasks, ownerId)
+      return {
+        value,
+        persistPromise: enqueueDiskWrite(ownerId, nextTasks),
+      }
+    },
+    [enqueueDiskWrite, setMemoryTasks],
+  )
+
+  const promoteLocalTaskInBackground = useCallback(
+    async (localTask: Task, ownerId: string) => {
+      try {
+        const syncedTask = await insertTaskInCloud(localTask, ownerId)
+        if (!syncedTask) return
+
+        if (loadedUserIdRef.current !== ownerId) {
+          return
+        }
+
+        const currentTasks =
+          tasksStateRef.current.ownerId === ownerId
+            ? tasksStateRef.current.tasks
+            : await loadTasks(ownerId)
+        const latestLocal = currentTasks.find(
+          (savedTask) => savedTask.id === localTask.id,
+        )
+
+        if (!latestLocal) {
+          // User deleted this task while cloud insert was in flight
+          void syncTaskDeleteInCloud(syncedTask.id, ownerId)
+          return
+        }
+
+        const mergedTask: Task = {
+          ...syncedTask,
+          ...latestLocal,
+          id: syncedTask.id,
+        }
+        const updatedList = currentTasks.map((savedTask) =>
+          savedTask.id === localTask.id ? mergedTask : savedTask,
+        )
+        setMemoryTasks(updatedList, ownerId)
+        await enqueueDiskWrite(ownerId, updatedList)
+
+        const editedInFlight =
+          latestLocal.title !== localTask.title ||
+          latestLocal.description !== localTask.description ||
+          latestLocal.category !== localTask.category ||
+          latestLocal.priority !== localTask.priority ||
+          latestLocal.scheduleType !== localTask.scheduleType ||
+          latestLocal.status !== localTask.status ||
+          latestLocal.startAt !== localTask.startAt ||
+          latestLocal.endAt !== localTask.endAt ||
+          latestLocal.lastCompletedDate !== localTask.lastCompletedDate ||
+          latestLocal.streak !== localTask.streak
+
+        if (editedInFlight) {
+          void syncTaskUpdateInCloud(syncedTask.id, mergedTask, ownerId)
+        }
+      } catch (cloudError) {
+        console.warn(
+          '[TaskSync] Cloud insert failed; task was saved locally:',
+          errorMessage(cloudError),
+        )
+      }
+    },
+    [enqueueDiskWrite, setMemoryTasks],
   )
 
   const enqueueMutation = useCallback(
@@ -203,7 +388,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
 
       await enqueueMutation(ownerId, async () => {
         if (isCancelled?.()) return
-        const latestLocal = await loadTasks(ownerId)
+        const latestLocal =
+          tasksStateRef.current.ownerId === ownerId
+            ? tasksStateRef.current.tasks
+            : await loadTasks(ownerId)
         localOnlyTasks = latestLocal.filter((task) => !isUuid(task.id))
         const { tasks: merged } = resetRecurringTasksForDate(
           mergeTasks(remoteTasks, latestLocal),
@@ -214,36 +402,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
       // Upload any tasks created offline or before cloud permissions were ready
       for (const localTask of localOnlyTasks) {
         if (isCancelled?.()) return
-        try {
-          const syncedTask = await insertTaskInCloud(localTask, ownerId)
-          if (!syncedTask || isCancelled?.()) continue
-
-          await enqueueMutation(ownerId, async () => {
-            if (isCancelled?.()) return
-            const latestLocal = await loadTasks(ownerId)
-            const currentTask = latestLocal.find(
-              (savedTask) => savedTask.id === localTask.id,
-            )
-            if (!currentTask) return
-
-            await persistTasks(
-              latestLocal.map((savedTask) =>
-                savedTask.id === localTask.id
-                  ? { ...syncedTask, ...currentTask, id: syncedTask.id }
-                  : savedTask,
-              ),
-              ownerId,
-            )
-          })
-        } catch (cloudError) {
-          console.warn(
-            '[TaskSync] Could not upload local task:',
-            errorMessage(cloudError),
-          )
-        }
+        await promoteLocalTaskInBackground(localTask, ownerId)
       }
     },
-    [enqueueMutation, persistTasks],
+    [enqueueMutation, persistTasks, promoteLocalTaskInBackground],
   )
 
   const refreshTasks = useCallback(async () => {
@@ -277,6 +439,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
           await saveTasks(normalized, ownerId)
         }
         if (!active) return
+        tasksStateRef.current = { ownerId, tasks: normalized }
         setTasks(normalized)
         setTasksUserId(ownerId)
         loadedUserIdRef.current = ownerId
@@ -300,7 +463,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
     return () => {
       active = false
     }
-  }, [enqueueMutation, persistTasks, syncRemoteTasks, userId])
+  }, [syncRemoteTasks, userId])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -309,7 +472,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
       if (loadedUserIdRef.current !== ownerId) return
 
       void enqueueMutation(ownerId, async () => {
-        const local = await loadTasks(ownerId)
+        const local =
+          tasksStateRef.current.ownerId === ownerId
+            ? tasksStateRef.current.tasks
+            : await loadTasks(ownerId)
         const { tasks: normalized, changedIds } =
           resetRecurringTasksForDate(local)
         if (changedIds.length > 0) {
@@ -327,165 +493,82 @@ export function TaskProvider({ children }: PropsWithChildren) {
     async (input: NewTask) => {
       try {
         const task = createTaskRecord(input)
-        await enqueueMutation(userId, async () => {
-          const local = await loadTasks(userId)
-          await persistTasks([...local, task], userId)
-        })
+        const { persistPromise } = applyOptimisticUpdate(userId, (current) => ({
+          nextTasks: [...current, task],
+          value: task,
+        }))
 
-        if (!userId) return task
-
-        let syncedTask: Task | null = null
-        try {
-          syncedTask = await insertTaskInCloud(task, userId)
-        } catch (cloudError) {
-          console.warn(
-            '[TaskSync] Cloud insert failed; task was saved locally:',
-            errorMessage(cloudError),
+        if (userId) {
+          void persistPromise.then(() =>
+            promoteLocalTaskInBackground(task, userId),
           )
-          return task
         }
-
-        if (!syncedTask) {
-          return task
-        }
-
-        await enqueueMutation(userId, async () => {
-          const local = await loadTasks(userId)
-          const currentTask = local.find(
-            (savedTask) => savedTask.id === task.id,
-          )
-          if (!currentTask) return
-
-          await persistTasks(
-            local.map((savedTask) =>
-              savedTask.id === task.id
-                ? { ...syncedTask, ...currentTask, id: syncedTask.id }
-                : savedTask,
-            ),
-            userId,
-          )
-        })
-
-        return syncedTask
+        await persistPromise
+        return task
       } catch (error) {
         setStorageErrorState({ ownerId: userId, message: errorMessage(error) })
         throw error
       }
     },
-    [userId, enqueueMutation, persistTasks],
+    [applyOptimisticUpdate, promoteLocalTaskInBackground, userId],
   )
 
   const updateTask = useCallback(
     async (id: string, changes: Partial<Omit<Task, 'id'>>) => {
       try {
-        let resolvedChanges = changes
-        await enqueueMutation(userId, async () => {
-          const local = await loadTasks(userId)
-          const existingTask = local.find((task) => task.id === id)
-          if (!existingTask) {
-            throw new Error(`Task "${id}" was not found.`)
-          }
+        const { value: resolvedChanges, persistPromise } =
+          applyOptimisticUpdate(userId, (current) => {
+            const existingTask = current.find((task) => task.id === id)
+            if (!existingTask) {
+              throw new Error(`Task "${id}" was not found.`)
+            }
 
-          resolvedChanges =
-            changes.status !== undefined
-              ? { ...changes, ...buildTaskStatusChanges(existingTask, changes.status) }
-              : changes
+            const nextChanges =
+              changes.status !== undefined
+                ? {
+                    ...changes,
+                    ...buildTaskStatusChanges(existingTask, changes.status),
+                  }
+                : changes
 
-          await persistTasks(
-            local.map((task) =>
-              task.id === id ? { ...task, ...resolvedChanges } : task,
-            ),
-            userId,
-          )
-        })
+            return {
+              nextTasks: current.map((task) =>
+                task.id === id ? { ...task, ...nextChanges } : task,
+              ),
+              value: nextChanges,
+            }
+          })
 
         if (userId && isUuid(id)) {
-          const basePayload: Record<string, unknown> = {}
-          if (resolvedChanges.title !== undefined) basePayload.title = resolvedChanges.title
-          if (resolvedChanges.description !== undefined) basePayload.description = resolvedChanges.description
-          if (resolvedChanges.category !== undefined) basePayload.category = resolvedChanges.category
-          if (resolvedChanges.priority !== undefined) basePayload.priority = resolvedChanges.priority
-          if (resolvedChanges.status !== undefined) basePayload.status = resolvedChanges.status
-          if (resolvedChanges.startAt !== undefined) basePayload.start_at = resolvedChanges.startAt
-          if (resolvedChanges.endAt !== undefined) basePayload.end_at = resolvedChanges.endAt
-
-          const extendedPayload: Record<string, unknown> = { ...basePayload }
-          if (resolvedChanges.scheduleType !== undefined) {
-            extendedPayload.schedule_type = resolvedChanges.scheduleType
-          }
-          if (resolvedChanges.lastCompletedDate !== undefined) {
-            extendedPayload.last_completed_date = resolvedChanges.lastCompletedDate
-          }
-          if (resolvedChanges.streak !== undefined) {
-            extendedPayload.streak = resolvedChanges.streak
-          }
-
-          try {
-            let { error } = await supabase
-              .from('tasks')
-              .update(extendedPayload)
-              .eq('id', id)
-              .eq('user_id', userId)
-            if (error?.message?.includes('column') && Object.keys(basePayload).length > 0) {
-              const fallback = await supabase
-                .from('tasks')
-                .update(basePayload)
-                .eq('id', id)
-                .eq('user_id', userId)
-              error = fallback.error
-            }
-            if (error) {
-              console.warn('[TaskSync] Cloud update failed:', error.message)
-            }
-          } catch (error) {
-            console.warn(
-              '[TaskSync] Cloud update failed; task was saved locally:',
-              errorMessage(error),
-            )
-          }
+          void syncTaskUpdateInCloud(id, resolvedChanges, userId)
         }
+        await persistPromise
       } catch (error) {
         setStorageErrorState({ ownerId: userId, message: errorMessage(error) })
         throw error
       }
     },
-    [userId, enqueueMutation, persistTasks],
+    [applyOptimisticUpdate, userId],
   )
 
   const deleteTask = useCallback(
     async (id: string) => {
       try {
-        await enqueueMutation(userId, async () => {
-          const local = await loadTasks(userId)
-          await persistTasks(
-            local.filter((task) => task.id !== id),
-            userId,
-          )
-        })
+        const { persistPromise } = applyOptimisticUpdate(userId, (current) => ({
+          nextTasks: current.filter((task) => task.id !== id),
+          value: undefined,
+        }))
 
         if (userId && isUuid(id)) {
-          try {
-            const { error } = await supabase
-              .from('tasks')
-              .delete()
-              .eq('id', id)
-              .eq('user_id', userId)
-            if (error) {
-              console.warn('[TaskSync] Cloud delete failed:', error.message)
-            }
-          } catch (error) {
-            console.warn(
-              '[TaskSync] Cloud delete failed; task was deleted locally:',
-              errorMessage(error),
-            )
-          }
+          void syncTaskDeleteInCloud(id, userId)
         }
+        await persistPromise
       } catch (error) {
         setStorageErrorState({ ownerId: userId, message: errorMessage(error) })
         throw error
       }
     },
-    [userId, enqueueMutation, persistTasks],
+    [applyOptimisticUpdate, userId],
   )
 
   const visibleTasks = useMemo(

@@ -1,10 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Image } from 'expo-image'
 import type { ImagePickerAsset } from 'expo-image-picker'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   RefreshControl,
@@ -21,6 +23,7 @@ import { AppLogo } from '../../components/app-logo'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
+import { useKeyboardHeight } from '../../hooks/use-keyboard-height'
 import {
   deleteLocalAvatar,
   pickAvatarFromGallery,
@@ -47,7 +50,6 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
-  const profileSaveInProgressRef = useRef(false)
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -70,6 +72,9 @@ export default function ProfileScreen() {
   const [pendingAvatarAsset, setPendingAvatarAsset] = useState<ImagePickerAsset | null>(null)
   const [pendingRemoveAvatar, setPendingRemoveAvatar] = useState(false)
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false)
+  const keyboardHeight = useKeyboardHeight()
+  const emailInputRef = useRef<ComponentRef<typeof TextInput>>(null)
+  const bioInputRef = useRef<ComponentRef<typeof TextInput>>(null)
 
   const activeAvatarSource = profile.avatarUri || profile.avatarUrl || null
 
@@ -165,12 +170,6 @@ export default function ProfileScreen() {
 
   const saveProfileUpdate = useCallback(
     async (updated: UserProfile) => {
-      if (profileSaveInProgressRef.current) {
-        return false
-      }
-
-      profileSaveInProgressRef.current = true
-      setIsSavingProfile(true)
       try {
         await saveProfile(updated)
         return true
@@ -180,9 +179,6 @@ export default function ProfileScreen() {
           error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
         )
         return false
-      } finally {
-        profileSaveInProgressRef.current = false
-        setIsSavingProfile(false)
       }
     },
     [saveProfile],
@@ -281,6 +277,7 @@ export default function ProfileScreen() {
   }
 
   const handlePickDraftAvatar = async () => {
+    Keyboard.dismiss()
     if (isSavingProfile) {
       return
     }
@@ -302,10 +299,15 @@ export default function ProfileScreen() {
 
   // Save updated profile
   const handleSaveProfile = async () => {
+    Keyboard.dismiss()
+    if (isSavingProfile) {
+      return
+    }
     const trimmedName = draftName.trim() || 'Пользователь'
     let nextAvatarUri = profile.avatarUri ?? null
     let nextAvatarUrl = profile.avatarUrl ?? null
 
+    setIsSavingProfile(true)
     setIsUpdatingAvatar(true)
     try {
       if (pendingAvatarAsset) {
@@ -339,6 +341,7 @@ export default function ProfileScreen() {
         error instanceof Error ? error.message : 'Произошла ошибка сохранения.',
       )
     } finally {
+      setIsSavingProfile(false)
       setIsUpdatingAvatar(false)
     }
   }
@@ -588,7 +591,7 @@ export default function ProfileScreen() {
 
           <View style={styles.statBox}>
             <Text style={[styles.statBoxValue, { color: '#6C5DD3' }]}>{completionRate}%</Text>
-            <Text style={styles.statBoxLabel}>Эффективность</Text>
+            <Text numberOfLines={1} style={styles.statBoxLabel}>Эффективность</Text>
           </View>
         </View>
 
@@ -741,6 +744,7 @@ export default function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
           </Pressable>
 
+
           <Pressable
             onPress={() => setIsAboutModalOpen(true)}
             style={styles.actionRow}
@@ -787,22 +791,47 @@ export default function ProfileScreen() {
         visible={isEditModalOpen}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => setIsEditModalOpen(false)}
+        onRequestClose={() => {
+          Keyboard.dismiss()
+          setIsEditModalOpen(false)
+        }}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Редактировать профиль</Text>
-              <Pressable
-                onPress={() => setIsEditModalOpen(false)}
-                hitSlop={10}
-                disabled={isSavingProfile}
-              >
-                <Ionicons name="close" size={24} color="#717382" />
-              </Pressable>
+              <View style={styles.modalHeaderActions}>
+                {keyboardHeight > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => Keyboard.dismiss()}
+                    style={styles.hideKeyboardPill}
+                  >
+                    <Ionicons name="chevron-down" size={14} color="#6C5DD3" />
+                    <Text style={styles.hideKeyboardText}>Скрыть</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    setIsEditModalOpen(false)
+                  }}
+                  hitSlop={10}
+                  disabled={isSavingProfile}
+                >
+                  <Ionicons name="close" size={24} color="#717382" />
+                </Pressable>
+              </View>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalBody}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.modalBodyContent}
+              style={styles.modalBody}
+            >
               {/* Photo avatar selector */}
               <Text style={styles.inputLabel}>Фото профиля</Text>
               <View style={styles.photoPickerRow}>
@@ -831,6 +860,7 @@ export default function ProfileScreen() {
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
+                        Keyboard.dismiss()
                         setDraftAvatarPreview(null)
                         setPendingAvatarAsset(null)
                         setPendingRemoveAvatar(true)
@@ -850,6 +880,7 @@ export default function ProfileScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
                 contentContainerStyle={styles.emojiList}
               >
                 {avatarPresets.map((emoji) => {
@@ -857,7 +888,10 @@ export default function ProfileScreen() {
                   return (
                     <Pressable
                       key={emoji}
-                      onPress={() => setDraftEmoji(emoji)}
+                      onPress={() => {
+                        Keyboard.dismiss()
+                        setDraftEmoji(emoji)
+                      }}
                       disabled={isSavingProfile}
                       style={[styles.emojiPill, selected && styles.emojiPillSelected]}
                     >
@@ -876,11 +910,15 @@ export default function ProfileScreen() {
                 editable={!isSavingProfile}
                 placeholder="Как вас зовут?"
                 placeholderTextColor="#A1A4B5"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => emailInputRef.current?.focus()}
               />
 
               {/* Email input */}
               <Text style={styles.inputLabel}>Email или логин</Text>
               <TextInput
+                ref={emailInputRef}
                 style={styles.textInput}
                 value={draftEmail}
                 onChangeText={setDraftEmail}
@@ -889,11 +927,15 @@ export default function ProfileScreen() {
                 placeholderTextColor="#A1A4B5"
                 autoCapitalize="none"
                 keyboardType="email-address"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => bioInputRef.current?.focus()}
               />
 
               {/* Bio input */}
               <Text style={styles.inputLabel}>Девиз / Цель</Text>
               <TextInput
+                ref={bioInputRef}
                 style={[styles.textInput, styles.textArea]}
                 value={draftBio}
                 onChangeText={setDraftBio}
@@ -908,7 +950,10 @@ export default function ProfileScreen() {
             {/* Modal Buttons */}
             <View style={styles.modalActions}>
               <Pressable
-                onPress={() => setIsEditModalOpen(false)}
+                onPress={() => {
+                  Keyboard.dismiss()
+                  setIsEditModalOpen(false)
+                }}
                 style={styles.cancelModalBtn}
                 disabled={isSavingProfile}
               >
@@ -926,7 +971,7 @@ export default function ProfileScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* About App Modal */}
@@ -1175,6 +1220,7 @@ const styles = StyleSheet.create({
     color: '#717382',
     fontWeight: '600',
     textAlign: 'center',
+    flexShrink: 0
   },
   sectionCard: {
     backgroundColor: '#FFFFFF',
@@ -1328,8 +1374,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 24,
-    maxHeight: '85%',
-    gap: 18,
+    maxHeight: '90%',
+    flexShrink: 1,
+    gap: 16,
   },
   aboutModalContent: {
     backgroundColor: '#FFFFFF',
@@ -1344,13 +1391,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  modalHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  hideKeyboardPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#EEEAFB',
+  },
+  hideKeyboardText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6C5DD3',
+  },
   modalTitle: {
     fontSize: 20,
     fontWeight: '800',
     color: '#1E1F24',
   },
   modalBody: {
-    maxHeight: 380,
+    flexShrink: 1,
+  },
+  modalBodyContent: {
+    paddingBottom: 12,
   },
   inputLabel: {
     fontSize: 13,

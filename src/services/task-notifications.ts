@@ -55,14 +55,17 @@ async function ensurePermission(
 }
 
 function formatDeadline(iso: string): string {
-  return new Date(iso).toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return '--:--'
+  }
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
 }
 
 async function clearActiveTaskNotification(): Promise<void> {
-  if (Platform.OS === 'web') return
+  if (Platform.OS === 'web' || lastSignature === null) return
   const notifications = await getNotifications()
   lastSignature = null
   await Promise.allSettled([
@@ -81,9 +84,6 @@ export async function syncActiveTaskNotification(
 ): Promise<void> {
   if (Platform.OS === 'web') return
 
-  const notifications = await getNotifications()
-  ensureNotificationHandler(notifications)
-
   const pendingTasks = tasks
     .filter((task) => task.status === 'pending')
     .sort((a, b) => Date.parse(a.endAt) - Date.parse(b.endAt))
@@ -92,11 +92,6 @@ export async function syncActiveTaskNotification(
     await clearActiveTaskNotification()
     return
   }
-
-  const hasPermission = await ensurePermission(notifications)
-  if (!hasPermission) return
-
-  await ensureAndroidChannel(notifications)
 
   const nearest = pendingTasks[0]
   const deadline = formatDeadline(nearest.endAt)
@@ -111,6 +106,14 @@ export async function syncActiveTaskNotification(
 
   const signature = `${title}|${body}`
   if (signature === lastSignature) return
+
+  const notifications = await getNotifications()
+  ensureNotificationHandler(notifications)
+
+  const hasPermission = await ensurePermission(notifications)
+  if (!hasPermission) return
+
+  await ensureAndroidChannel(notifications)
 
   await notifications.scheduleNotificationAsync({
     identifier: ACTIVE_TASK_NOTIFICATION_ID,

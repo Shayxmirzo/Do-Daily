@@ -1,9 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useRef, useState, type ComponentRef } from 'react'
 import {
   Alert,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -13,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '../context/task-context'
 import { TASK_CATEGORIES, TASK_SCHEDULE_TYPES } from '../constants/categories'
+import { useKeyboardHeight } from '../hooks/use-keyboard-height'
 import type {
   Task,
   TaskCategory,
@@ -175,6 +179,8 @@ function TaskForm({ task }: { task?: Task }) {
   )
   const [timeField, setTimeField] = useState<TimeField | null>(null)
   const [draftTime, setDraftTime] = useState(initialStartTime)
+  const keyboardHeight = useKeyboardHeight()
+  const descriptionInputRef = useRef<ComponentRef<typeof TextInput>>(null)
   const isEditing = Boolean(task)
   const calendarDays = getCalendarDays(
     dateMonth.getFullYear(),
@@ -182,6 +188,7 @@ function TaskForm({ task }: { task?: Task }) {
   )
 
   const openDatePicker = (field: DateField) => {
+    Keyboard.dismiss()
     const date = field === 'start' ? startTime : endTime
     setDateField(field)
     setDraftDate(date)
@@ -253,6 +260,7 @@ function TaskForm({ task }: { task?: Task }) {
   }
 
   const openTimePicker = (field: TimeField) => {
+    Keyboard.dismiss()
     setTimeField(field)
     setDraftTime(field === 'start' ? startTime : endTime)
   }
@@ -267,6 +275,7 @@ function TaskForm({ task }: { task?: Task }) {
   }
 
   const handleSaveTask = async () => {
+    Keyboard.dismiss()
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
       Alert.alert('Не указано название', 'Введите название задачи.')
@@ -308,11 +317,20 @@ function TaskForm({ task }: { task?: Task }) {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F8F7FC' }}>
-      <ScrollView
-        contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 22 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
       >
+        <ScrollView
+          contentContainerStyle={{
+            padding: 20,
+            paddingBottom: 40 + (Platform.OS === 'android' ? keyboardHeight : 0),
+            gap: 22,
+          }}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
         <View
           style={{
             flexDirection: 'row',
@@ -359,8 +377,11 @@ function TaskForm({ task }: { task?: Task }) {
             <TextInput
               accessibilityLabel="Название задачи"
               onChangeText={setTitle}
+              onSubmitEditing={() => descriptionInputRef.current?.focus()}
               placeholder="Например, подготовиться к экзамену"
               placeholderTextColor="#A5A2AD"
+              returnKeyType="next"
+              submitBehavior="submit"
               value={title}
               style={{
                 minHeight: 54,
@@ -376,10 +397,40 @@ function TaskForm({ task }: { task?: Task }) {
           </View>
 
           <View style={{ gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Описание
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
+                Описание
+              </Text>
+              {keyboardHeight > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => Keyboard.dismiss()}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    backgroundColor: '#EEEAFB',
+                  }}
+                >
+                  <Ionicons name="chevron-down" size={14} color="#6C5DD3" />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#6C5DD3' }}>
+                    Скрыть клавиатуру
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
             <TextInput
+              ref={descriptionInputRef}
               accessibilityLabel="Описание задачи"
               multiline
               numberOfLines={3}
@@ -508,7 +559,10 @@ function TaskForm({ task }: { task?: Task }) {
                     key={item.value}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
-                    onPress={() => setScheduleType(item.value)}
+                    onPress={() => {
+                      Keyboard.dismiss()
+                      setScheduleType(item.value)
+                    }}
                     style={{
                       flex: 1,
                       minHeight: 68,
@@ -551,7 +605,10 @@ function TaskForm({ task }: { task?: Task }) {
                     key={type.category}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
-                    onPress={() => setSelectedType(type.category)}
+                    onPress={() => {
+                      Keyboard.dismiss()
+                      setSelectedType(type.category)
+                    }}
                     style={{
                       width: '22.8%',
                       minWidth: 74,
@@ -595,7 +652,10 @@ function TaskForm({ task }: { task?: Task }) {
                     key={item.value}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
-                    onPress={() => setPriority(item.value)}
+                    onPress={() => {
+                      Keyboard.dismiss()
+                      setPriority(item.value)
+                    }}
                     style={{
                       flex: 1,
                       minHeight: 72,
@@ -690,7 +750,8 @@ function TaskForm({ task }: { task?: Task }) {
             Не удалось загрузить задачи: {storageError}
           </Text>
         ) : null}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <Modal
         animationType="slide"

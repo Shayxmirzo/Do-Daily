@@ -10,7 +10,7 @@ import {
   View,
   Pressable,
 } from 'react-native'
-import { TaskCard } from '../../components/task-card'
+import { formatTaskClock, TaskCard } from '../../components/task-card'
 import { useTasks } from '../../context/task-context'
 import { TASK_CATEGORY_COLORS as CATEGORY_COLORS } from '../../constants/categories'
 import type { TaskStatus } from '../../types/task'
@@ -97,13 +97,6 @@ function buildCalendarDays(year: number, month: number) {
   return days
 }
 
-function formatTaskTime(value: string) {
-  return new Date(value).toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function formatTaskSchedule(startAt: string, endAt: string) {
   const start = new Date(startAt)
   const end = new Date(endAt)
@@ -113,14 +106,14 @@ function formatTaskSchedule(startAt: string, endAt: string) {
     start.getDate() === end.getDate()
 
   if (sameDay) {
-    return `${formatTaskTime(startAt)}–${formatTaskTime(endAt)}`
+    return `${formatTaskClock(startAt)}–${formatTaskClock(endAt)}`
   }
 
   const dateOptions: Intl.DateTimeFormatOptions = {
     day: 'numeric',
     month: 'short',
   }
-  return `${start.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskTime(startAt)} – ${end.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskTime(endAt)}`
+  return `${start.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskClock(startAt)} – ${end.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskClock(endAt)}`
 }
 
 export default function CalendarScreen() {
@@ -221,50 +214,63 @@ export default function CalendarScreen() {
     setVisibleMonth({ year: date.getFullYear(), month: date.getMonth() })
   }
 
-  const handleUpdateStatus = async (id: string, status: TaskStatus) => {
-    const targetTask = tasks.find((item) => item.id === id)
-    if (
-      targetTask &&
-      isRecurringTask(targetTask) &&
-      selectedKey !== toLocalDateKey(new Date(currentTime))
-    ) {
-      Alert.alert(
-        'Повторяющаяся задача',
-        'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
-      )
-      return
-    }
-    try {
-      await updateTask(id, { status })
-    } catch (error) {
-      Alert.alert(
-        'Не удалось обновить задачу',
-        error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
-      )
-    }
-  }
+  const handleUpdateStatus = useCallback(
+    async (id: string, status: TaskStatus) => {
+      const targetTask = tasks.find((item) => item.id === id)
+      if (
+        targetTask &&
+        isRecurringTask(targetTask) &&
+        selectedKey !== toLocalDateKey(new Date(currentTime))
+      ) {
+        Alert.alert(
+          'Повторяющаяся задача',
+          'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+        )
+        return
+      }
+      try {
+        await updateTask(id, { status })
+      } catch (error) {
+        Alert.alert(
+          'Не удалось обновить задачу',
+          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+        )
+      }
+    },
+    [currentTime, selectedKey, tasks, updateTask],
+  )
 
-  const handleDeleteTask = (id: string) => {
-    Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteTask(id)
-          } catch (error) {
-            Alert.alert(
-              'Не удалось удалить задачу',
-              error instanceof Error
-                ? error.message
-                : 'Произошла ошибка хранилища.',
-            )
-          }
+  const handleEditTask = useCallback((id: string) => {
+    router.push({
+      pathname: '/create-task',
+      params: { taskId: id },
+    } as Href)
+  }, [])
+
+  const handleDeleteTask = useCallback(
+    (id: string) => {
+      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteTask(id)
+            } catch (error) {
+              Alert.alert(
+                'Не удалось удалить задачу',
+                error instanceof Error
+                  ? error.message
+                  : 'Произошла ошибка хранилища.',
+              )
+            }
+          },
         },
-      },
-    ])
-  }
+      ])
+    },
+    [deleteTask],
+  )
 
   const selectedDateLabel = `${WEEKDAYS_RU[selectedDate.getDay()]}, ${selectedDate.getDate()} ${MONTHS_GENITIVE[selectedDate.getMonth()]}`
 
@@ -385,12 +391,7 @@ export default function CalendarScreen() {
                 task={task}
                 timeLabel={formatTaskSchedule(task.startAt, task.endAt)}
                 onToggleStatus={handleUpdateStatus}
-                onEdit={(id) =>
-                  router.push({
-                    pathname: '/create-task',
-                    params: { taskId: id },
-                  } as Href)
-                }
+                onEdit={handleEditTask}
                 onDelete={handleDeleteTask}
               />
             </View>

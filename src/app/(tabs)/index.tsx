@@ -157,50 +157,63 @@ function Index() {
     setDatePickerVisible(false)
   }
 
-  const handleUpdateStatus = async (id: string, status: TaskStatus) => {
-    const targetTask = tasks.find((item) => item.id === id)
-    if (
-      targetTask &&
-      isRecurringTask(targetTask) &&
-      selectedDateKey !== toDateKey(time)
-    ) {
-      Alert.alert(
-        'Повторяющаяся задача',
-        'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
-      )
-      return
-    }
-    try {
-      await updateTask(id, { status })
-    } catch (error) {
-      Alert.alert(
-        'Не удалось обновить задачу',
-        error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
-      )
-    }
-  }
+  const handleUpdateStatus = useCallback(
+    async (id: string, status: TaskStatus) => {
+      const targetTask = tasks.find((item) => item.id === id)
+      if (
+        targetTask &&
+        isRecurringTask(targetTask) &&
+        selectedDateKey !== toDateKey(time)
+      ) {
+        Alert.alert(
+          'Повторяющаяся задача',
+          'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+        )
+        return
+      }
+      try {
+        await updateTask(id, { status })
+      } catch (error) {
+        Alert.alert(
+          'Не удалось обновить задачу',
+          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+        )
+      }
+    },
+    [selectedDateKey, tasks, time, updateTask],
+  )
 
-  const handleDeleteTask = (id: string) => {
-    Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteTask(id)
-          } catch (error) {
-            Alert.alert(
-              'Не удалось удалить задачу',
-              error instanceof Error
-                ? error.message
-                : 'Произошла ошибка хранилища.',
-            )
-          }
+  const handleEditTask = useCallback((id: string) => {
+    router.push({
+      pathname: '/create-task',
+      params: { taskId: id },
+    } as Href)
+  }, [])
+
+  const handleDeleteTask = useCallback(
+    (id: string) => {
+      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteTask(id)
+            } catch (error) {
+              Alert.alert(
+                'Не удалось удалить задачу',
+                error instanceof Error
+                  ? error.message
+                  : 'Произошла ошибка хранилища.',
+              )
+            }
+          },
         },
-      },
-    ])
-  }
+      ])
+    },
+    [deleteTask],
+  )
 
   const stats = [
     {
@@ -563,12 +576,7 @@ function Index() {
               key={task.id}
               task={task}
               onToggleStatus={handleUpdateStatus}
-              onEdit={(id) =>
-                router.push({
-                  pathname: '/create-task',
-                  params: { taskId: id },
-                } as Href)
-              }
+              onEdit={handleEditTask}
               onDelete={handleDeleteTask}
             />
           ))}

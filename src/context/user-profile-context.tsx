@@ -11,8 +11,11 @@ import {
 import { useAuth } from './auth-context'
 import {
   defaultUserProfile,
+  fetchRemoteUserProfile,
+  loadLocalUserProfile,
   loadUserProfile,
-  saveUserProfile,
+  saveLocalUserProfile,
+  syncUserProfileToCloud,
   type UserProfile,
 } from '../storage/user-storage'
 
@@ -43,6 +46,7 @@ export function UserProfileProvider({ children }: PropsWithChildren) {
   const { user } = useAuth()
   const userId = user?.id ?? null
   const activeUserIdRef = useRef<string | null>(userId)
+  const writeVersionRef = useRef(0)
   const [state, setState] = useState<ProfileState>({
     ownerId: undefined,
     profile: { ...defaultUserProfile },
@@ -53,12 +57,31 @@ export function UserProfileProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let active = true
     activeUserIdRef.current = userId
+    const loadVersion = writeVersionRef.current
 
-    loadUserProfile(user)
-      .then((profile) => {
-        if (active) {
-          setState({ ownerId: userId, profile, loading: false, error: null })
+    loadLocalUserProfile(user)
+      .then((localProfile) => {
+        if (!active) return
+        if (writeVersionRef.current === loadVersion) {
+          setState({ ownerId: userId, profile: localProfile, loading: false, error: null })
         }
+
+        if (!user?.id) return
+        void fetchRemoteUserProfile(user, localProfile).then((remoteProfile) => {
+          if (
+            active &&
+            remoteProfile &&
+            activeUserIdRef.current === userId &&
+            writeVersionRef.current === loadVersion
+          ) {
+            setState({
+              ownerId: userId,
+              profile: remoteProfile,
+              loading: false,
+              error: null,
+            })
+          }
+        })
       })
       .catch((error: unknown) => {
         if (active) {
@@ -77,9 +100,13 @@ export function UserProfileProvider({ children }: PropsWithChildren) {
   }, [user, userId])
 
   const refreshProfile = useCallback(async () => {
+    const refreshVersion = writeVersionRef.current
     try {
       const profile = await loadUserProfile(user)
-      if (activeUserIdRef.current === userId) {
+      if (
+        activeUserIdRef.current === userId &&
+        writeVersionRef.current === refreshVersion
+      ) {
         setState({ ownerId: userId, profile, loading: false, error: null })
       }
       return profile
@@ -98,10 +125,12 @@ export function UserProfileProvider({ children }: PropsWithChildren) {
 
   const saveProfile = useCallback(
     async (profile: UserProfile) => {
-      await saveUserProfile(profile, user)
+      writeVersionRef.current += 1
       if (activeUserIdRef.current === userId) {
         setState({ ownerId: userId, profile, loading: false, error: null })
       }
+      await saveLocalUserProfile(profile, user)
+      void syncUserProfileToCloud(profile, user)
     },
     [user, userId],
   )

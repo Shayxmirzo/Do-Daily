@@ -5,8 +5,8 @@ import { useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -28,6 +28,7 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false)
 
   const handleSignUp = async () => {
+    Keyboard.dismiss()
     if (!email.trim() || !password) {
       Alert.alert('Заполните поля', 'Пожалуйста, укажите email и пароль.')
       return
@@ -57,11 +58,13 @@ export default function RegisterScreen() {
     <SafeAreaView edges={['top', 'bottom']} style={styles.container}>
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={{ flex: 1 }}
       >
         <ScrollView
           showsVerticalScrollIndicator={false}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
         >
           {/* Back button */}

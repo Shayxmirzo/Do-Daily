@@ -132,40 +132,53 @@ function Categories() {
   const hasActiveModalFilters =
     selectedCategory !== 'all' || selectedPriority !== 'all'
 
-  const handleUpdateStatus = async (id: string, status: TaskStatus) => {
-    try {
-      await updateTask(id, { status })
-    } catch (error) {
-      Alert.alert(
-        'Не удалось обновить задачу',
-        error instanceof Error
-          ? error.message
-          : 'Произошла ошибка хранилища.',
-      )
-    }
-  }
+  const handleUpdateStatus = useCallback(
+    async (id: string, status: TaskStatus) => {
+      try {
+        await updateTask(id, { status })
+      } catch (error) {
+        Alert.alert(
+          'Не удалось обновить задачу',
+          error instanceof Error
+            ? error.message
+            : 'Произошла ошибка хранилища.',
+        )
+      }
+    },
+    [updateTask],
+  )
 
-  const handleDeleteTask = (id: string) => {
-    Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteTask(id)
-          } catch (error) {
-            Alert.alert(
-              'Не удалось удалить задачу',
-              error instanceof Error
-                ? error.message
-                : 'Произошла ошибка хранилища.',
-            )
-          }
+  const handleEditTask = useCallback((id: string) => {
+    router.push({
+      pathname: '/create-task',
+      params: { taskId: id },
+    } as Href)
+  }, [])
+
+  const handleDeleteTask = useCallback(
+    (id: string) => {
+      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteTask(id)
+            } catch (error) {
+              Alert.alert(
+                'Не удалось удалить задачу',
+                error instanceof Error
+                  ? error.message
+                  : 'Произошла ошибка хранилища.',
+              )
+            }
+          },
         },
-      },
-    ])
-  }
+      ])
+    },
+    [deleteTask],
+  )
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -273,12 +286,7 @@ function Categories() {
               key={task.id}
               task={task}
               onToggleStatus={handleUpdateStatus}
-              onEdit={(id) =>
-                router.push({
-                  pathname: '/create-task',
-                  params: { taskId: id },
-                } as Href)
-              }
+              onEdit={handleEditTask}
               onDelete={handleDeleteTask}
             />
           ))}
