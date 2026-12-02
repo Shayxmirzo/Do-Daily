@@ -82,6 +82,7 @@ export function getCompletedDateKeys(tasks: Task[]): Set<string> {
 export function getDayStreakSummary(
   tasks: Task[],
   now: Date = new Date(),
+  shortDays: readonly string[] = SHORT_DAYS_RU,
 ): DayStreakSummary {
   const completedKeys = getCompletedDateKeys(tasks)
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -103,7 +104,7 @@ export function getDayStreakSummary(
     const dateKey = toLocalDateKey(date)
     recentDays.push({
       dateKey,
-      label: SHORT_DAYS_RU[date.getDay()],
+      label: shortDays[date.getDay()] ?? SHORT_DAYS_RU[date.getDay()],
       dayNumber: date.getDate(),
       completed: completedKeys.has(dateKey),
       isToday: i === 0,

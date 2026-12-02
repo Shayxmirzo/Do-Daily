@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../api/supabase'
 import { AppLogo } from '../components/app-logo'
+import { useAppSettings } from '../context/app-settings-context'
 import {
   Animated,
   Dimensions,
@@ -22,6 +23,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window')
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
 export default function SplashScreenComponent() {
+  const { strings, isDark } = useAppSettings()
   const destinationRef = useRef<Href>('/(tabs)' as Href)
 
   // Stable Animated Values for React 19
@@ -117,7 +119,11 @@ export default function SplashScreenComponent() {
 
       {/* Deep Violet Gradient Background */}
       <LinearGradient
-        colors={['#6C5DD3', '#5745C4', '#3E2D9E', '#2A1D7A']}
+        colors={
+          isDark
+            ? ['#2D2468', '#1F184B', '#151034', '#0D0A22']
+            : ['#6C5DD3', '#5745C4', '#3E2D9E', '#2A1D7A']
+        }
         start={{ x: 0.1, y: 0 }}
         end={{ x: 0.9, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -177,10 +183,10 @@ export default function SplashScreenComponent() {
 
           <View style={styles.pillBadge}>
             <Ionicons name="sparkles" size={13} color="#FFD700" />
-            <Text style={styles.pillText}>ТВОЙ РИТМ УСПЕХА</Text>
+            <Text style={styles.pillText}>{strings.splash.badge}</Text>
           </View>
 
-          <Text style={styles.tagline}>Каждый день — шаг к поставленной цели</Text>
+          <Text style={styles.tagline}>{strings.splash.tagline}</Text>
         </Animated.View>
       </View>
 
@@ -190,9 +196,9 @@ export default function SplashScreenComponent() {
           <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
         </View>
 
-        <Text style={styles.motivationalQuote}>«Великие дела начинаются с одного шага»</Text>
+        <Text style={styles.motivationalQuote}>{strings.splash.quote}</Text>
 
-        <Text style={styles.versionText}>Версия 1.0.0</Text>
+        <Text style={styles.versionText}>{strings.splash.version}</Text>
       </Animated.View>
     </Pressable>
   )

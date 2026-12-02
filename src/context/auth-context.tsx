@@ -9,6 +9,7 @@ import {
   type PropsWithChildren,
 } from 'react'
 import { supabase } from '../api/supabase'
+import { useAppSettings } from './app-settings-context'
 
 interface AuthContextValue {
   user: User | null
@@ -22,6 +23,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: PropsWithChildren) {
+  const { strings } = useAppSettings()
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -67,25 +69,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
         password,
       })
       if (error) {
-        // Map Supabase error messages to user-friendly Russian
         let message = error.message
         if (error.message.includes('Invalid login credentials')) {
-          message = 'Неверный email или пароль. Проверьте данные и попробуйте снова.'
+          message = strings.auth.invalidCredentials
         } else if (error.message.includes('Email not confirmed')) {
-          message =
-            'Email не подтверждён. Проверьте почту и перейдите по ссылке для подтверждения.'
+          message = strings.auth.emailNotConfirmed
         } else if (error.message.includes('Too many requests')) {
-          message = 'Слишком много попыток. Подождите немного и попробуйте снова.'
+          message = strings.auth.tooManyRequests
         }
         return { error: new Error(message) }
       }
       return { error: null }
     } catch (err) {
       return {
-        error: err instanceof Error ? err : new Error('Ошибка при входе в аккаунт.'),
+        error: err instanceof Error ? err : new Error(strings.auth.loginErrorTitle),
       }
     }
-  }, [])
+  }, [strings.auth])
 
   const signUp = useCallback(async (email: string, password: string, name?: string) => {
     try {
@@ -101,10 +101,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return { error: error ? new Error(error.message) : null }
     } catch (err) {
       return {
-        error: err instanceof Error ? err : new Error('Ошибка при регистрации.'),
+        error: err instanceof Error ? err : new Error(strings.auth.registerErrorTitle),
       }
     }
-  }, [])
+  }, [strings.auth.registerErrorTitle])
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut()

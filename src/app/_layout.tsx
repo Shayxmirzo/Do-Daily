@@ -1,14 +1,30 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
-import { useColorScheme } from 'react-native'
 import { AuthProvider } from '../context/auth-context'
+import {
+  AppSettingsProvider,
+  useAppSettings,
+} from '../context/app-settings-context'
 import { TaskProvider } from '../context/task-context'
 import { UserProfileProvider } from '../context/user-profile-context'
 
-export default function RootLayout() {
-  const colorScheme = useColorScheme()
+function RootNavigator() {
+  const { resolvedTheme, colors } = useAppSettings()
+  const navTheme = resolvedTheme === 'dark' ? DarkTheme : DefaultTheme
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider
+      value={{
+        ...navTheme,
+        colors: {
+          ...navTheme.colors,
+          background: colors.background,
+          card: colors.card,
+          text: colors.text,
+          border: colors.border,
+          primary: colors.accent,
+        },
+      }}
+    >
       <AuthProvider>
         <UserProfileProvider>
           <TaskProvider>
@@ -17,5 +33,13 @@ export default function RootLayout() {
         </UserProfileProvider>
       </AuthProvider>
     </ThemeProvider>
+  )
+}
+
+export default function RootLayout() {
+  return (
+    <AppSettingsProvider>
+      <RootNavigator />
+    </AppSettingsProvider>
   )
 }

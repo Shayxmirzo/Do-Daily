@@ -9,14 +9,18 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   Text,
   TextInput,
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { formatTaskClock } from '../components/task-card'
+import { useAppSettings } from '../context/app-settings-context'
 import { useTasks } from '../context/task-context'
 import { TASK_CATEGORIES, TASK_SCHEDULE_TYPES } from '../constants/categories'
 import { useKeyboardHeight } from '../hooks/use-keyboard-height'
+import { formatTemplate } from '../i18n'
 import type {
   Task,
   TaskCategory,
@@ -24,34 +28,17 @@ import type {
   TaskScheduleType,
 } from '../types/task'
 
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-const MONTHS = [
-  'Январь',
-  'Февраль',
-  'Март',
-  'Апрель',
-  'Май',
-  'Июнь',
-  'Июль',
-  'Август',
-  'Сентябрь',
-  'Октябрь',
-  'Ноябрь',
-  'Декабрь',
-]
-
 const taskTypes = TASK_CATEGORIES
 
 const priorities: {
   value: TaskPriority
-  label: string
   color: string
   background: string
   icon: 'arrow-down-outline' | 'remove-outline' | 'arrow-up-outline'
 }[] = [
-  { value: 'low', label: 'Низкий', color: '#18A765', background: '#E8F6EE', icon: 'arrow-down-outline' },
-  { value: 'medium', label: 'Средний', color: '#D28A16', background: '#FFF3D9', icon: 'remove-outline' },
-  { value: 'high', label: 'Высокий', color: '#D94B4B', background: '#FDECEC', icon: 'arrow-up-outline' },
+  { value: 'low', color: '#18A765', background: '#E8F6EE', icon: 'arrow-down-outline' },
+  { value: 'medium', color: '#D28A16', background: '#FFF3D9', icon: 'remove-outline' },
+  { value: 'high', color: '#D94B4B', background: '#FDECEC', icon: 'arrow-up-outline' },
 ]
 
 type TimeField = 'start' | 'end'
@@ -77,10 +64,7 @@ function getCalendarDays(year: number, month: number) {
 }
 
 function formatTime(date: Date) {
-  return date.toLocaleTimeString('ru-RU', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return formatTaskClock(date.toISOString())
 }
 
 function createTime(date: Date, hour: number, minute: number) {
@@ -92,25 +76,33 @@ function createTime(date: Date, hour: number, minute: number) {
 export default function CreateTaskScreen() {
   const { taskId } = useLocalSearchParams<{ taskId?: string }>()
   const { tasks, loading, storageError } = useTasks()
+  const { strings } = useAppSettings()
   if (!taskId) {
     return <TaskForm key="new-task" />
   }
   if (loading) {
-    return <TaskStatusView message="Загрузка задачи…" />
+    return <TaskStatusView message={strings.common.loadingTasks} />
   }
   if (storageError) {
-    return <TaskStatusView message={`Не удалось загрузить задачу: ${storageError}`} />
+    return (
+      <TaskStatusView
+        message={formatTemplate(strings.common.tasksLoadError, {
+          error: storageError,
+        })}
+      />
+    )
   }
 
   const task = tasks.find((item) => item.id === taskId)
   if (!task) {
-    return <TaskStatusView message="Задача не найдена. Возможно, она была удалена." />
+    return <TaskStatusView message={strings.tasksScreen.emptyTitle} />
   }
 
   return <TaskForm key={task.id} task={task} />
 }
 
 function TaskStatusView({ message }: { message: string }) {
+  const { colors, strings } = useAppSettings()
   return (
     <SafeAreaView
       style={{
@@ -119,10 +111,11 @@ function TaskStatusView({ message }: { message: string }) {
         justifyContent: 'center',
         gap: 12,
         padding: 24,
-        backgroundColor: '#F8F7FC',
+        backgroundColor: colors.background,
       }}
     >
-      <Text style={{ color: '#777', fontSize: 14, textAlign: 'center' }}>
+      <StatusBar barStyle={colors.statusBar} />
+      <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: 'center' }}>
         {message}
       </Text>
       <Pressable
@@ -133,16 +126,19 @@ function TaskStatusView({ message }: { message: string }) {
           justifyContent: 'center',
           paddingHorizontal: 16,
           borderRadius: 12,
-          backgroundColor: '#EEEAFB',
+          backgroundColor: colors.surface,
         }}
       >
-        <Text style={{ color: '#6C5DD3', fontWeight: '600' }}>Назад</Text>
+        <Text style={{ color: colors.accent, fontWeight: '600' }}>
+          {strings.common.back}
+        </Text>
       </Pressable>
     </SafeAreaView>
   )
 }
 
 function TaskForm({ task }: { task?: Task }) {
+  const { colors, isDark, locale, strings } = useAppSettings()
   const { addTask, updateTask, loading, storageError } = useTasks()
   const now = new Date()
   const defaultEndTime = new Date(now.getTime() + 60 * 60 * 1000)
@@ -231,8 +227,8 @@ function TaskForm({ task }: { task?: Task }) {
       )
       if (endDay < startDay) {
         Alert.alert(
-          'Проверьте даты',
-          'Последний день не может быть раньше даты начала.',
+          strings.createTask.checkDatesAlert,
+          strings.createTask.checkDatesMsg,
         )
         return
       }
@@ -250,8 +246,8 @@ function TaskForm({ task }: { task?: Task }) {
     )
     if (updatedEnd <= startTime) {
       Alert.alert(
-        'Проверьте время',
-        'Для задачи на один день время окончания должно быть позже начала.',
+        strings.createTask.checkTimeAlert,
+        strings.createTask.singleDayTimeMsg,
       )
       return
     }
@@ -278,14 +274,14 @@ function TaskForm({ task }: { task?: Task }) {
     Keyboard.dismiss()
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
-      Alert.alert('Не указано название', 'Введите название задачи.')
+      Alert.alert(strings.createTask.noTitleAlert, strings.createTask.noTitleMsg)
       return
     }
 
     if (endTime <= startTime) {
       Alert.alert(
-        'Проверьте время',
-        'Время окончания должно быть позже времени начала.',
+        strings.createTask.checkTimeAlert,
+        strings.createTask.checkTimeMsg,
       )
       return
     }
@@ -309,14 +305,18 @@ function TaskForm({ task }: { task?: Task }) {
       router.back()
     } catch (error) {
       Alert.alert(
-        isEditing ? 'Не удалось сохранить задачу' : 'Не удалось создать задачу',
-        error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+        isEditing ? strings.createTask.saveFailed : strings.createTask.createFailed,
+        error instanceof Error ? error.message : strings.common.storageError,
       )
     }
   }
 
+  const getChipBg = (lightBg: string, hexColor: string) =>
+    isDark ? `${hexColor}26` : lightBg
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F8F7FC' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar barStyle={colors.statusBar} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
@@ -340,21 +340,23 @@ function TaskForm({ task }: { task?: Task }) {
           }}
         >
           <View style={{ flex: 1, gap: 5 }}>
-            <Text style={{ fontSize: 28, fontWeight: '700', color: '#222' }}>
-              {isEditing ? 'Редактировать задачу' : 'Новая задача'}
+            <Text style={{ fontSize: 28, fontWeight: '700', color: colors.text }}>
+              {isEditing ? strings.createTask.editTitle : strings.createTask.newTitle}
             </Text>
-            <Text style={{ fontSize: 14, color: '#777' }}>
+            <Text style={{ fontSize: 14, color: colors.textSecondary }}>
               {isEditing
-                ? 'Измените данные задачи'
-                : `На ${now.toLocaleDateString('ru-RU', {
-                    day: 'numeric',
-                    month: 'long',
-                  })} · запланируйте свой день`}
+                ? strings.createTask.editSubtitle
+                : formatTemplate(strings.createTask.newSubtitle, {
+                    date: now.toLocaleDateString(locale, {
+                      day: 'numeric',
+                      month: 'long',
+                    }),
+                  })}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Вернуться назад"
+            accessibilityLabel={strings.common.back}
             onPress={() => router.back()}
             style={{
               width: 44,
@@ -362,24 +364,24 @@ function TaskForm({ task }: { task?: Task }) {
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 14,
-              backgroundColor: '#EEEAFB',
+              backgroundColor: colors.surface,
             }}
           >
-            <Ionicons name="arrow-back" size={21} color="#6C5DD3" />
+            <Ionicons name="arrow-back" size={21} color={colors.accent} />
           </Pressable>
         </View>
 
         <View style={{ gap: 18 }}>
           <View style={{ gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Название задачи
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.titleLabel}
             </Text>
             <TextInput
-              accessibilityLabel="Название задачи"
+              accessibilityLabel={strings.createTask.titleLabel}
               onChangeText={setTitle}
               onSubmitEditing={() => descriptionInputRef.current?.focus()}
-              placeholder="Например, подготовиться к экзамену"
-              placeholderTextColor="#A5A2AD"
+              placeholder={strings.createTask.titlePlaceholder}
+              placeholderTextColor={colors.textMuted}
               returnKeyType="next"
               submitBehavior="submit"
               value={title}
@@ -388,9 +390,9 @@ function TaskForm({ task }: { task?: Task }) {
                 paddingHorizontal: 16,
                 borderRadius: 14,
                 borderWidth: 1,
-                borderColor: '#E8E6ED',
-                backgroundColor: '#FFFFFF',
-                color: '#222',
+                borderColor: colors.inputBorder,
+                backgroundColor: colors.inputBg,
+                color: colors.text,
                 fontSize: 15,
               }}
             />
@@ -404,8 +406,8 @@ function TaskForm({ task }: { task?: Task }) {
                 justifyContent: 'space-between',
               }}
             >
-              <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-                Описание
+              <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+                {strings.createTask.descLabel}
               </Text>
               {keyboardHeight > 0 ? (
                 <Pressable
@@ -419,24 +421,24 @@ function TaskForm({ task }: { task?: Task }) {
                     paddingHorizontal: 10,
                     paddingVertical: 4,
                     borderRadius: 999,
-                    backgroundColor: '#EEEAFB',
+                    backgroundColor: colors.surface,
                   }}
                 >
-                  <Ionicons name="chevron-down" size={14} color="#6C5DD3" />
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#6C5DD3' }}>
-                    Скрыть клавиатуру
+                  <Ionicons name="chevron-down" size={14} color={colors.accent} />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                    {strings.common.hideKeyboard}
                   </Text>
                 </Pressable>
               ) : null}
             </View>
             <TextInput
               ref={descriptionInputRef}
-              accessibilityLabel="Описание задачи"
+              accessibilityLabel={strings.createTask.descLabel}
               multiline
               numberOfLines={3}
               onChangeText={setDescription}
-              placeholder="Что нужно сделать?"
-              placeholderTextColor="#A5A2AD"
+              placeholder={strings.createTask.descPlaceholder}
+              placeholderTextColor={colors.textMuted}
               textAlignVertical="top"
               value={description}
               style={{
@@ -444,21 +446,21 @@ function TaskForm({ task }: { task?: Task }) {
                 padding: 16,
                 borderRadius: 14,
                 borderWidth: 1,
-                borderColor: '#E8E6ED',
-                backgroundColor: '#FFFFFF',
-                color: '#222',
+                borderColor: colors.inputBorder,
+                backgroundColor: colors.inputBg,
+                color: colors.text,
                 fontSize: 15,
               }}
             />
           </View>
 
           <View style={{ gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Дата
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.dateLabel}
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Дата задачи: ${startTime.toLocaleDateString('ru-RU')}. Выбрать дату`}
+              accessibilityLabel={startTime.toLocaleDateString(locale)}
               onPress={() => openDatePicker('start')}
               style={{
                 minHeight: 54,
@@ -468,25 +470,25 @@ function TaskForm({ task }: { task?: Task }) {
                 paddingHorizontal: 14,
                 borderRadius: 14,
                 borderWidth: 1,
-                borderColor: '#E8E6ED',
-                backgroundColor: '#FFFFFF',
+                borderColor: colors.inputBorder,
+                backgroundColor: colors.inputBg,
               }}
             >
-              <Ionicons name="calendar-outline" size={19} color="#6C5DD3" />
-              <Text style={{ flex: 1, fontSize: 15, color: '#333' }}>
-                {startTime.toLocaleDateString('ru-RU', {
+              <Ionicons name="calendar-outline" size={19} color={colors.accent} />
+              <Text style={{ flex: 1, fontSize: 15, color: colors.text }}>
+                {startTime.toLocaleDateString(locale, {
                   day: 'numeric',
                   month: 'long',
                   year: 'numeric',
                 })}
               </Text>
-              <Ionicons name="chevron-forward" size={18} color="#A5A2AD" />
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </Pressable>
             {hasEndDate ? (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Последний день: ${endTime.toLocaleDateString('ru-RU')}. Выбрать дату`}
+                  accessibilityLabel={endTime.toLocaleDateString(locale)}
                   onPress={() => openDatePicker('end')}
                   style={{
                     flex: 1,
@@ -497,22 +499,24 @@ function TaskForm({ task }: { task?: Task }) {
                     paddingHorizontal: 14,
                     borderRadius: 14,
                     borderWidth: 1,
-                    borderColor: '#E8E6ED',
-                    backgroundColor: '#FFFFFF',
+                    borderColor: colors.inputBorder,
+                    backgroundColor: colors.inputBg,
                   }}
                 >
-                  <Ionicons name="calendar-outline" size={18} color="#6C5DD3" />
-                  <Text style={{ flex: 1, fontSize: 14, color: '#333' }}>
-                    До {endTime.toLocaleDateString('ru-RU', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
+                  <Ionicons name="calendar-outline" size={18} color={colors.accent} />
+                  <Text style={{ flex: 1, fontSize: 14, color: colors.text }}>
+                    {formatTemplate(strings.createTask.untilDate, {
+                      date: endTime.toLocaleDateString(locale, {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      }),
                     })}
                   </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Убрать последний день"
+                  accessibilityLabel={strings.common.delete}
                   onPress={removeEndDate}
                   style={{
                     width: 50,
@@ -520,10 +524,10 @@ function TaskForm({ task }: { task?: Task }) {
                     alignItems: 'center',
                     justifyContent: 'center',
                     borderRadius: 14,
-                    backgroundColor: '#F1F0F5',
+                    backgroundColor: colors.surface,
                   }}
                 >
-                  <Ionicons name="close" size={19} color="#777" />
+                  <Ionicons name="close" size={19} color={colors.textSecondary} />
                 </Pressable>
               </View>
             ) : (
@@ -539,17 +543,17 @@ function TaskForm({ task }: { task?: Task }) {
                   paddingHorizontal: 10,
                 }}
               >
-                <Ionicons name="add-circle-outline" size={18} color="#6C5DD3" />
-                <Text style={{ fontSize: 13, fontWeight: '600', color: '#6C5DD3' }}>
-                  Добавить последний день
+                <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
+                  {strings.createTask.addEndDate}
                 </Text>
               </Pressable>
             )}
           </View>
 
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Режим задачи
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.scheduleLabel}
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {TASK_SCHEDULE_TYPES.map((item) => {
@@ -573,18 +577,19 @@ function TaskForm({ task }: { task?: Task }) {
                       borderRadius: 14,
                       borderWidth: isSelected ? 2 : 1,
                       borderColor: isSelected ? item.color : 'transparent',
-                      backgroundColor: item.background,
+                      backgroundColor: getChipBg(item.background, item.color),
                     }}
                   >
                     <Ionicons name={item.icon} size={20} color={item.color} />
                     <Text
+                      numberOfLines={1}
                       style={{
                         fontSize: 12,
                         fontWeight: isSelected ? '700' : '500',
                         color: item.color,
                       }}
                     >
-                      {item.label}
+                      {strings.schedule[item.value]}
                     </Text>
                   </Pressable>
                 )
@@ -593,8 +598,8 @@ function TaskForm({ task }: { task?: Task }) {
           </View>
 
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Категория
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.categoryLabel}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {taskTypes.map((type) => {
@@ -620,18 +625,19 @@ function TaskForm({ task }: { task?: Task }) {
                       borderRadius: 14,
                       borderWidth: isSelected ? 2 : 1,
                       borderColor: isSelected ? type.color : 'transparent',
-                      backgroundColor: type.background,
+                      backgroundColor: getChipBg(type.background, type.color),
                     }}
                   >
                     <Ionicons name={type.icon} size={21} color={type.color} />
                     <Text
+                      numberOfLines={1}
                       style={{
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: isSelected ? '700' : '500',
                         color: type.color,
                       }}
                     >
-                      {type.label}
+                      {strings.categories[type.category]}
                     </Text>
                   </Pressable>
                 )
@@ -640,8 +646,8 @@ function TaskForm({ task }: { task?: Task }) {
           </View>
 
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Приоритет
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.priorityLabel}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {priorities.map((item) => {
@@ -664,8 +670,8 @@ function TaskForm({ task }: { task?: Task }) {
                       gap: 5,
                       borderRadius: 14,
                       borderWidth: isSelected ? 2 : 1,
-                      borderColor: isSelected ? item.color : '#E8E6ED',
-                      backgroundColor: item.background,
+                      borderColor: isSelected ? item.color : colors.inputBorder,
+                      backgroundColor: getChipBg(item.background, item.color),
                     }}
                   >
                     <Ionicons name={item.icon} size={19} color={item.color} />
@@ -676,7 +682,7 @@ function TaskForm({ task }: { task?: Task }) {
                         color: item.color,
                       }}
                     >
-                      {item.label}
+                      {strings.priorities[item.value]}
                     </Text>
                   </Pressable>
                 )
@@ -685,19 +691,19 @@ function TaskForm({ task }: { task?: Task }) {
           </View>
 
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: '#333' }}>
-              Время
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>
+              {strings.createTask.timeLabel}
             </Text>
             <View style={{ flexDirection: 'row', gap: 12 }}>
               {([
-                ['start', 'Начало', startTime],
-                ['end', 'Окончание', endTime],
+                ['start', strings.createTask.startLabel, startTime],
+                ['end', strings.createTask.endLabel, endTime],
               ] as const).map(([field, label, value]) => (
                 <View key={field} style={{ flex: 1, gap: 7 }}>
-                  <Text style={{ fontSize: 13, color: '#777' }}>{label}</Text>
+                  <Text style={{ fontSize: 13, color: colors.textSecondary }}>{label}</Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`${label}: ${formatTime(value)}. Выбрать время`}
+                    accessibilityLabel={`${label}: ${formatTime(value)}`}
                     onPress={() => openTimePicker(field)}
                     style={{
                       minHeight: 54,
@@ -707,12 +713,12 @@ function TaskForm({ task }: { task?: Task }) {
                       paddingHorizontal: 12,
                       borderRadius: 14,
                       borderWidth: 1,
-                      borderColor: '#E8E6ED',
-                      backgroundColor: '#FFFFFF',
+                      borderColor: colors.inputBorder,
+                      backgroundColor: colors.inputBg,
                     }}
                   >
-                    <Ionicons name="time-outline" size={19} color="#6C5DD3" />
-                    <Text style={{ fontSize: 15, color: '#333' }}>
+                    <Ionicons name="time-outline" size={19} color={colors.accent} />
+                    <Text style={{ fontSize: 15, color: colors.text }}>
                       {formatTime(value)}
                     </Text>
                   </Pressable>
@@ -734,20 +740,25 @@ function TaskForm({ task }: { task?: Task }) {
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: 15,
-            backgroundColor: loading || storageError !== null ? '#AFA6D8' : '#7357E8',
+            backgroundColor:
+              loading || storageError !== null
+                ? isDark
+                  ? '#473D78'
+                  : '#AFA6D8'
+                : colors.accentStrong,
           }}
         >
           <Text style={{ fontSize: 16, fontWeight: '600', color: '#FFFFFF' }}>
             {loading
-              ? 'Загрузка задач…'
+              ? strings.common.loadingTasks
               : isEditing
-                ? 'Сохранить изменения'
-                : 'Создать задачу'}
+                ? strings.createTask.saveChangesBtn
+                : strings.createTask.createBtn}
           </Text>
         </Pressable>
         {storageError ? (
-          <Text style={{ color: '#B42318', fontSize: 13 }}>
-            Не удалось загрузить задачи: {storageError}
+          <Text style={{ color: colors.danger, fontSize: 13 }}>
+            {formatTemplate(strings.common.tasksLoadError, { error: storageError })}
           </Text>
         ) : null}
         </ScrollView>
@@ -763,7 +774,7 @@ function TaskForm({ task }: { task?: Task }) {
           style={{
             flex: 1,
             justifyContent: 'flex-end',
-            backgroundColor: 'rgba(24, 20, 38, 0.4)',
+            backgroundColor: colors.modalOverlay,
           }}
         >
           <View
@@ -773,7 +784,7 @@ function TaskForm({ task }: { task?: Task }) {
               paddingBottom: 30,
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
-              backgroundColor: '#FFFFFF',
+              backgroundColor: colors.modalBg,
             }}
           >
             <View
@@ -786,7 +797,7 @@ function TaskForm({ task }: { task?: Task }) {
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Предыдущий месяц"
+                accessibilityLabel={strings.common.previousMonth}
                 hitSlop={10}
                 onPress={() =>
                   setDateMonth(
@@ -795,15 +806,17 @@ function TaskForm({ task }: { task?: Task }) {
                   )
                 }
               >
-                <Ionicons name="chevron-back" size={20} color="#6C5DD3" />
+                <Ionicons name="chevron-back" size={20} color={colors.accent} />
               </Pressable>
-              <Text style={{ fontSize: 17, fontWeight: '700', color: '#222' }}>
-                {dateField === 'start' ? 'Дата задачи · ' : 'Последний день · '}
-                {MONTHS[dateMonth.getMonth()]} {dateMonth.getFullYear()}
+              <Text style={{ fontSize: 17, fontWeight: '700', color: colors.text }}>
+                {dateField === 'start'
+                  ? strings.createTask.startDateModalPrefix
+                  : strings.createTask.endDateModalPrefix}
+                {strings.months[dateMonth.getMonth()]} {dateMonth.getFullYear()}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Следующий месяц"
+                accessibilityLabel={strings.common.nextMonth}
                 hitSlop={10}
                 onPress={() =>
                   setDateMonth(
@@ -812,12 +825,12 @@ function TaskForm({ task }: { task?: Task }) {
                   )
                 }
               >
-                <Ionicons name="chevron-forward" size={20} color="#6C5DD3" />
+                <Ionicons name="chevron-forward" size={20} color={colors.accent} />
               </Pressable>
             </View>
 
             <View style={{ flexDirection: 'row', marginBottom: 8 }}>
-              {WEEKDAYS.map((day) => (
+              {strings.weekdaysShortMon.map((day) => (
                 <Text
                   key={day}
                   style={{
@@ -825,7 +838,7 @@ function TaskForm({ task }: { task?: Task }) {
                     textAlign: 'center',
                     fontSize: 12,
                     fontWeight: '600',
-                    color: '#999',
+                    color: colors.textMuted,
                   }}
                 >
                   {day}
@@ -843,7 +856,7 @@ function TaskForm({ task }: { task?: Task }) {
                   <Pressable
                     key={`${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`}
                     accessibilityRole="button"
-                    accessibilityLabel={date.toLocaleDateString('ru-RU')}
+                    accessibilityLabel={date.toLocaleDateString(locale)}
                     accessibilityState={{ selected: isSelected }}
                     onPress={() => {
                       setDraftDate(date)
@@ -867,7 +880,7 @@ function TaskForm({ task }: { task?: Task }) {
                         alignItems: 'center',
                         justifyContent: 'center',
                         borderRadius: 12,
-                        backgroundColor: isSelected ? '#7357E8' : 'transparent',
+                        backgroundColor: isSelected ? colors.accentStrong : 'transparent',
                       }}
                     >
                       <Text
@@ -877,8 +890,9 @@ function TaskForm({ task }: { task?: Task }) {
                           color: isSelected
                             ? '#FFFFFF'
                             : currentMonth
-                              ? '#333'
-                              : '#C7C4CE',
+                              ? colors.text
+                              : colors.textMuted,
+                          opacity: !isSelected && !currentMonth ? 0.45 : 1,
                         }}
                       >
                         {date.getDate()}
@@ -899,11 +913,11 @@ function TaskForm({ task }: { task?: Task }) {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 13,
-                  backgroundColor: '#F1F0F5',
+                  backgroundColor: colors.surface,
                 }}
               >
-                <Text style={{ fontSize: 15, fontWeight: '600', color: '#555' }}>
-                  Отмена
+                <Text style={{ fontSize: 15, fontWeight: '600', color: colors.textSecondary }}>
+                  {strings.common.cancel}
                 </Text>
               </Pressable>
               <Pressable
@@ -915,11 +929,11 @@ function TaskForm({ task }: { task?: Task }) {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 13,
-                  backgroundColor: '#7357E8',
+                  backgroundColor: colors.accentStrong,
                 }}
               >
                 <Text style={{ fontSize: 15, fontWeight: '600', color: '#FFF' }}>
-                  Выбрать дату
+                  {strings.createTask.pickDateBtn}
                 </Text>
               </Pressable>
             </View>
@@ -937,7 +951,7 @@ function TaskForm({ task }: { task?: Task }) {
           style={{
             flex: 1,
             justifyContent: 'flex-end',
-            backgroundColor: 'rgba(24, 20, 38, 0.4)',
+            backgroundColor: colors.modalOverlay,
           }}
         >
           <View
@@ -947,7 +961,7 @@ function TaskForm({ task }: { task?: Task }) {
               paddingBottom: 30,
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
-              backgroundColor: '#FFFFFF',
+              backgroundColor: colors.modalBg,
             }}
           >
             <View
@@ -958,10 +972,12 @@ function TaskForm({ task }: { task?: Task }) {
                 marginBottom: 18,
               }}
             >
-              <Text style={{ fontSize: 20, fontWeight: '700', color: '#222' }}>
-                {timeField === 'start' ? 'Время начала' : 'Время окончания'}
+              <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text }}>
+                {timeField === 'start'
+                  ? strings.createTask.startTimeModal
+                  : strings.createTask.endTimeModal}
               </Text>
-              <Text style={{ fontSize: 24, fontWeight: '700', color: '#6C5DD3' }}>
+              <Text style={{ fontSize: 24, fontWeight: '700', color: colors.accent }}>
                 {formatTime(draftTime)}
               </Text>
             </View>
@@ -969,7 +985,7 @@ function TaskForm({ task }: { task?: Task }) {
             <View style={{ flexDirection: 'row', gap: 12 }}>
               {[
                 {
-                  label: 'Часы',
+                  label: strings.createTask.hoursLabel,
                   values: Array.from({ length: 24 }, (_, index) => index),
                   selected: draftTime.getHours(),
                   update: (value: number) =>
@@ -978,7 +994,7 @@ function TaskForm({ task }: { task?: Task }) {
                     ),
                 },
                 {
-                  label: 'Минуты',
+                  label: strings.createTask.minutesLabel,
                   values: Array.from({ length: 60 }, (_, index) => index),
                   selected: draftTime.getMinutes(),
                   update: (value: number) =>
@@ -993,7 +1009,7 @@ function TaskForm({ task }: { task?: Task }) {
                       textAlign: 'center',
                       fontSize: 13,
                       fontWeight: '600',
-                      color: '#777',
+                      color: colors.textSecondary,
                     }}
                   >
                     {column.label}
@@ -1017,14 +1033,14 @@ function TaskForm({ task }: { task?: Task }) {
                             alignItems: 'center',
                             justifyContent: 'center',
                             borderRadius: 10,
-                            backgroundColor: isSelected ? '#EEEAFB' : '#FFFFFF',
+                            backgroundColor: isSelected ? colors.surface : colors.modalBg,
                           }}
                         >
                           <Text
                             style={{
                               fontSize: 17,
                               fontWeight: isSelected ? '700' : '400',
-                              color: isSelected ? '#6C5DD3' : '#555',
+                              color: isSelected ? colors.accent : colors.textSecondary,
                             }}
                           >
                             {displayValue}
@@ -1047,11 +1063,11 @@ function TaskForm({ task }: { task?: Task }) {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 13,
-                  backgroundColor: '#F1F0F5',
+                  backgroundColor: colors.surface,
                 }}
               >
-                <Text style={{ fontSize: 15, fontWeight: '600', color: '#555' }}>
-                  Отмена
+                <Text style={{ fontSize: 15, fontWeight: '600', color: colors.textSecondary }}>
+                  {strings.common.cancel}
                 </Text>
               </Pressable>
               <Pressable
@@ -1063,11 +1079,11 @@ function TaskForm({ task }: { task?: Task }) {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 13,
-                  backgroundColor: '#7357E8',
+                  backgroundColor: colors.accentStrong,
                 }}
               >
                 <Text style={{ fontSize: 15, fontWeight: '600', color: '#FFF' }}>
-                  Готово
+                  {strings.common.done}
                 </Text>
               </Pressable>
             </View>

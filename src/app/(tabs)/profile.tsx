@@ -20,10 +20,13 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppLogo } from '../../components/app-logo'
+import type { AppThemeMode } from '../../constants/theme'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
 import { useKeyboardHeight } from '../../hooks/use-keyboard-height'
+import { formatTemplate, SUPPORTED_LANGUAGES } from '../../i18n'
 import {
   deleteLocalAvatar,
   pickAvatarFromGallery,
@@ -38,6 +41,14 @@ const avatarPresets = ['⚡', '🚀', '🎯', '🦁', '🌟', '🎨', '🧠', '�
 
 export default function ProfileScreen() {
   const { user, signOut } = useAuth()
+  const {
+    colors,
+    languageOption,
+    strings,
+    themeMode,
+    setLanguage,
+    setThemeMode,
+  } = useAppSettings()
   const { tasks, loading: tasksLoading, storageError, deleteTask, refreshTasks } = useTasks()
   const {
     profile,
@@ -50,6 +61,7 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
+  const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false)
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -80,9 +92,9 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (profileError) {
-      Alert.alert('Не удалось загрузить профиль', profileError)
+      Alert.alert(strings.profile.profileLoadErrorTitle, profileError)
     }
-  }, [profileError])
+  }, [profileError, strings.profile.profileLoadErrorTitle])
 
   // User statistics based on tasks
   const completedTasks = useMemo(
@@ -101,12 +113,9 @@ export default function ProfileScreen() {
   const xpProgressPercent = Math.min(Math.round((xpInCurrentLevel / xpPerLevel) * 100), 100)
 
   const levelTitle = useMemo(() => {
-    if (currentLevel === 1) return 'Новичок'
-    if (currentLevel === 2) return 'Энтузиаст'
-    if (currentLevel === 3) return 'Мастер фокуса'
-    if (currentLevel === 4) return 'Стратег'
-    return 'Легенда Do-Daily'
-  }, [currentLevel])
+    const idx = Math.min(Math.max(currentLevel - 1, 0), strings.profile.levels.length - 1)
+    return strings.profile.levels[idx]
+  }, [currentLevel, strings.profile.levels])
 
   // Count study tasks completed for achievements
   const studyTasksCompleted = useMemo(
@@ -120,37 +129,37 @@ export default function ProfileScreen() {
       {
         id: 'first_step',
         icon: 'rocket-outline',
-        title: 'Первый шаг',
-        description: 'Выполните хотя бы 1 задачу',
+        title: strings.profile.achFirstTitle,
+        description: strings.profile.achFirstDesc,
         unlocked: completedTasks >= 1,
         color: '#7557E8',
       },
       {
         id: 'on_fire',
         icon: 'flame-outline',
-        title: 'В ударе',
-        description: 'Выполните 5 задач',
+        title: strings.profile.achFireTitle,
+        description: strings.profile.achFireDesc,
         unlocked: completedTasks >= 5,
         color: '#FF6B00',
       },
       {
         id: 'scholar',
         icon: 'school-outline',
-        title: 'Знаток',
-        description: 'Завершите 3 задачи в сфере учёбы',
+        title: strings.profile.achScholarTitle,
+        description: strings.profile.achScholarDesc,
         unlocked: studyTasksCompleted >= 3,
         color: '#18A765',
       },
       {
         id: 'champion',
         icon: 'trophy-outline',
-        title: 'Чемпион',
-        description: 'Выполните 10 любых задач',
+        title: strings.profile.achChampionTitle,
+        description: strings.profile.achChampionDesc,
         unlocked: completedTasks >= 10,
         color: '#E78A20',
       },
     ],
-    [completedTasks, studyTasksCompleted],
+    [completedTasks, strings.profile, studyTasksCompleted],
   )
 
   // Open edit modal and preload fields
@@ -175,13 +184,13 @@ export default function ProfileScreen() {
         return true
       } catch (error) {
         Alert.alert(
-          'Не удалось сохранить профиль',
-          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+          strings.profile.saveErrorTitle,
+          error instanceof Error ? error.message : strings.common.storageError,
         )
         return false
       }
     },
-    [saveProfile],
+    [saveProfile, strings.common.storageError, strings.profile.saveErrorTitle],
   )
 
   const persistPickedAvatar = useCallback(
@@ -222,8 +231,8 @@ export default function ProfileScreen() {
       })
     } catch (error) {
       Alert.alert(
-        'Не удалось обновить фото',
-        error instanceof Error ? error.message : 'Ошибка при выборе изображения.',
+        strings.profile.photoUpdateErrorTitle,
+        error instanceof Error ? error.message : strings.profile.photoUpdateErrorTitle,
       )
     } finally {
       setIsUpdatingAvatar(false)
@@ -235,6 +244,7 @@ export default function ProfileScreen() {
     persistPickedAvatar,
     profile,
     saveProfileUpdate,
+    strings.profile.photoUpdateErrorTitle,
   ])
 
   const handleRemoveAvatarImmediate = useCallback(async () => {
@@ -265,14 +275,14 @@ export default function ProfileScreen() {
       void handlePickAvatarImmediate()
       return
     }
-    Alert.alert('Фото профиля', 'Выберите действие', [
-      { text: 'Выбрать из галереи', onPress: () => void handlePickAvatarImmediate() },
+    Alert.alert(strings.profile.photoMenuTitle, strings.profile.photoMenuMsg, [
+      { text: strings.profile.pickGallery, onPress: () => void handlePickAvatarImmediate() },
       {
-        text: 'Удалить фото',
+        text: strings.profile.removePhoto,
         style: 'destructive',
         onPress: () => void handleRemoveAvatarImmediate(),
       },
-      { text: 'Отмена', style: 'cancel' },
+      { text: strings.common.cancel, style: 'cancel' },
     ])
   }
 
@@ -291,8 +301,8 @@ export default function ProfileScreen() {
       setPendingRemoveAvatar(false)
     } catch (error) {
       Alert.alert(
-        'Не удалось открыть галерею',
-        error instanceof Error ? error.message : 'Проверьте разрешения приложения.',
+        strings.profile.galleryErrorTitle,
+        error instanceof Error ? error.message : strings.profile.galleryErrorTitle,
       )
     }
   }
@@ -303,7 +313,7 @@ export default function ProfileScreen() {
     if (isSavingProfile) {
       return
     }
-    const trimmedName = draftName.trim() || 'Пользователь'
+    const trimmedName = draftName.trim() || strings.common.defaultUserName
     let nextAvatarUri = profile.avatarUri ?? null
     let nextAvatarUrl = profile.avatarUrl ?? null
 
@@ -337,8 +347,8 @@ export default function ProfileScreen() {
       }
     } catch (error) {
       Alert.alert(
-        'Не удалось сохранить фото профиля',
-        error instanceof Error ? error.message : 'Произошла ошибка сохранения.',
+        strings.profile.photoUpdateErrorTitle,
+        error instanceof Error ? error.message : strings.common.storageError,
       )
     } finally {
       setIsSavingProfile(false)
@@ -375,25 +385,25 @@ export default function ProfileScreen() {
   const handleClearCompleted = () => {
     if (tasksLoading || storageError) {
       Alert.alert(
-        'Задачи недоступны',
-        storageError ?? 'Дождитесь загрузки задач и попробуйте снова.',
+        strings.profile.tasksUnavailable,
+        storageError ?? strings.profile.waitTasksLoad,
       )
       return
     }
 
     const completedList = tasks.filter((t) => t.status === 'completed')
     if (completedList.length === 0) {
-      Alert.alert('Нет задач', 'У вас нет завершённых задач для очистки.')
+      Alert.alert(strings.profile.noTasksTitle, strings.profile.noCompletedMsg)
       return
     }
 
     Alert.alert(
-      'Очистить завершённые?',
-      `Будет удалено завершённых задач: ${completedList.length}.`,
+      strings.profile.clearCompletedTitle,
+      formatTemplate(strings.profile.clearCompletedMsg, { count: completedList.length }),
       [
-        { text: 'Отмена', style: 'cancel' },
+        { text: strings.common.cancel, style: 'cancel' },
         {
-          text: 'Очистить',
+          text: strings.profile.clearBtn,
           style: 'destructive',
           onPress: async () => {
             try {
@@ -402,12 +412,13 @@ export default function ProfileScreen() {
               }
             } catch (error) {
               Alert.alert(
-                'Не удалось очистить задачи',
-                `Некоторые задачи могли остаться в списке. ${
-                  error instanceof Error
-                    ? error.message
-                    : 'Произошла ошибка хранилища.'
-                }`,
+                strings.profile.clearErrorTitle,
+                formatTemplate(strings.profile.clearErrorMsg, {
+                  error:
+                    error instanceof Error
+                      ? error.message
+                      : strings.common.storageError,
+                }),
               )
             }
           },
@@ -417,10 +428,10 @@ export default function ProfileScreen() {
   }
 
   const handleSignOut = () => {
-    Alert.alert('Выйти из аккаунта?', 'Вы сможете войти снова в любое время.', [
-      { text: 'Отмена', style: 'cancel' },
+    Alert.alert(strings.profile.signOutTitle, strings.profile.signOutMsg, [
+      { text: strings.common.cancel, style: 'cancel' },
       {
-        text: 'Выйти',
+        text: strings.profile.signOutBtn,
         style: 'destructive',
         onPress: async () => {
           await signOut()
@@ -433,24 +444,24 @@ export default function ProfileScreen() {
   const handleResetAllTasks = () => {
     if (tasksLoading || storageError) {
       Alert.alert(
-        'Задачи недоступны',
-        storageError ?? 'Дождитесь загрузки задач и попробуйте снова.',
+        strings.profile.tasksUnavailable,
+        storageError ?? strings.profile.waitTasksLoad,
       )
       return
     }
 
     if (tasks.length === 0) {
-      Alert.alert('Нет задач', 'Список задач уже пуст.')
+      Alert.alert(strings.profile.noTasksTitle, strings.profile.resetAllEmptyMsg)
       return
     }
 
     Alert.alert(
-      'Сбросить все задачи?',
-      'Все ваши текущие и выполненные задачи будут удалены. Это действие необратимо.',
+      strings.profile.resetAllTitle,
+      strings.profile.resetAllMsg,
       [
-        { text: 'Отмена', style: 'cancel' },
+        { text: strings.common.cancel, style: 'cancel' },
         {
-          text: 'Удалить всё',
+          text: strings.profile.deleteAllBtn,
           style: 'destructive',
           onPress: async () => {
             try {
@@ -459,12 +470,13 @@ export default function ProfileScreen() {
               }
             } catch (error) {
               Alert.alert(
-                'Не удалось удалить задачи',
-                `Некоторые задачи могли остаться в списке. ${
-                  error instanceof Error
-                    ? error.message
-                    : 'Произошла ошибка хранилища.'
-                }`,
+                strings.common.deleteTaskError,
+                formatTemplate(strings.profile.clearErrorMsg, {
+                  error:
+                    error instanceof Error
+                      ? error.message
+                      : strings.common.storageError,
+                }),
               )
             }
           },
@@ -473,31 +485,46 @@ export default function ProfileScreen() {
     )
   }
 
+  const themeOptions: {
+    mode: AppThemeMode
+    label: string
+    icon: keyof typeof Ionicons.glyphMap
+  }[] = [
+    { mode: 'system', label: strings.profile.themeSystem, icon: 'contrast-outline' },
+    { mode: 'light', label: strings.profile.themeLight, icon: 'sunny-outline' },
+    { mode: 'dark', label: strings.profile.themeDark, icon: 'moon-outline' },
+  ]
+
   return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.statusBar} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#6C5DD3']}
-            tintColor="#6C5DD3"
+            colors={[colors.accent]}
+            tintColor={colors.accent}
           />
         }
         contentContainerStyle={styles.scrollContent}
       >
         {/* User Card Header */}
-        <View style={styles.profileCard}>
+        <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Изменить фото профиля"
+            accessibilityLabel={strings.profile.photoLabel}
             onPress={handleAvatarPress}
             disabled={isProfileLoading || isSavingProfile || isUpdatingAvatar}
             style={styles.avatarWrap}
           >
-            <View style={styles.avatarCircle}>
+            <View
+              style={[
+                styles.avatarCircle,
+                { backgroundColor: colors.accentSoft, borderColor: colors.border },
+              ]}
+            >
               {activeAvatarSource ? (
                 <Image
                   source={{ uri: activeAvatarSource }}
@@ -514,29 +541,44 @@ export default function ProfileScreen() {
                 </View>
               ) : null}
             </View>
-            <View style={styles.avatarEditBadge}>
+            <View
+              style={[
+                styles.avatarEditBadge,
+                { backgroundColor: colors.accent, borderColor: colors.card },
+              ]}
+            >
               <Ionicons name="camera" size={14} color="#FFFFFF" />
             </View>
           </Pressable>
 
           <View style={styles.userInfoWrap}>
-            <Text style={styles.userName}>{profile.name}</Text>
+            <Text style={[styles.userName, { color: colors.text }]}>{profile.name}</Text>
             {user?.email ? (
-              <Text style={styles.userEmail}>{user.email}</Text>
+              <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
+                {user.email}
+              </Text>
             ) : profile.email ? (
-              <Text style={styles.userEmail}>{profile.email}</Text>
+              <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
+                {profile.email}
+              </Text>
             ) : null}
-            {profile.bio ? <Text style={styles.userBio}>«{profile.bio}»</Text> : null}
+            {profile.bio ? (
+              <Text style={[styles.userBio, { color: colors.textMuted }]}>
+                «{profile.bio}»
+              </Text>
+            ) : null}
           </View>
 
           <Pressable
             accessibilityRole="button"
             onPress={handleOpenEdit}
             disabled={isProfileLoading || isSavingProfile}
-            style={styles.editProfileButton}
+            style={[styles.editProfileButton, { backgroundColor: colors.accentSoft }]}
           >
-            <Ionicons name="create-outline" size={16} color="#6C5DD3" />
-            <Text style={styles.editProfileButtonText}>Редактировать профиль</Text>
+            <Ionicons name="create-outline" size={16} color={colors.accent} />
+            <Text style={[styles.editProfileButtonText, { color: colors.accent }]}>
+              {strings.profile.editProfile}
+            </Text>
           </Pressable>
         </View>
 
@@ -548,7 +590,9 @@ export default function ProfileScreen() {
                 <Ionicons name="star" size={16} color="#FFD700" />
               </View>
               <View>
-                <Text style={styles.levelSubtitle}>Уровень {currentLevel}</Text>
+                <Text style={styles.levelSubtitle}>
+                  {formatTemplate(strings.profile.levelLabel, { level: currentLevel })}
+                </Text>
                 <Text style={styles.levelTitle}>{levelTitle}</Text>
               </View>
             </View>
@@ -569,38 +613,61 @@ export default function ProfileScreen() {
 
           <View style={styles.xpFooter}>
             <Text style={styles.xpFooterText}>
-              Прогресс уровня: {xpInCurrentLevel} / {xpPerLevel} XP
+              {formatTemplate(strings.profile.levelProgress, {
+                current: xpInCurrentLevel,
+                target: xpPerLevel,
+              })}
             </Text>
             <Text style={styles.xpFooterText}>
-              До след. уровня: {xpPerLevel - xpInCurrentLevel} XP
+              {formatTemplate(strings.profile.toNextLevel, {
+                remaining: xpPerLevel - xpInCurrentLevel,
+              })}
             </Text>
           </View>
         </View>
 
         {/* 3 Stats Overview Columns */}
         <View style={styles.statsRow}>
-          <View style={styles.statBox}>
-            <Text style={styles.statBoxValue}>{totalTasks}</Text>
-            <Text style={styles.statBoxLabel}>Всего задач</Text>
+          <View style={[styles.statBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statBoxValue, { color: colors.text }]}>{totalTasks}</Text>
+            <Text style={[styles.statBoxLabel, { color: colors.textSecondary }]}>
+              {strings.profile.totalTasks}
+            </Text>
           </View>
 
-          <View style={styles.statBox}>
-            <Text style={[styles.statBoxValue, { color: '#18A765' }]}>{completedTasks}</Text>
-            <Text style={styles.statBoxLabel}>Выполнено</Text>
+          <View style={[styles.statBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statBoxValue, { color: colors.success }]}>
+              {completedTasks}
+            </Text>
+            <Text style={[styles.statBoxLabel, { color: colors.textSecondary }]}>
+              {strings.profile.completed}
+            </Text>
           </View>
 
-          <View style={styles.statBox}>
-            <Text style={[styles.statBoxValue, { color: '#6C5DD3' }]}>{completionRate}%</Text>
-            <Text numberOfLines={1} style={styles.statBoxLabel}>Эффективность</Text>
+          <View style={[styles.statBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statBoxValue, { color: colors.accent }]}>
+              {completionRate}%
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.statBoxLabel, { color: colors.textSecondary }]}
+            >
+              {strings.profile.efficiency}
+            </Text>
           </View>
         </View>
 
         {/* Achievements Section */}
-        <View style={styles.sectionCard}>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Достижения</Text>
-            <Text style={styles.sectionSubCount}>
-              {achievements.filter((a) => a.unlocked).length} из {achievements.length}
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {strings.profile.achievements}
+            </Text>
+            <Text style={[styles.sectionSubCount, { color: colors.accent }]}>
+              {formatTemplate(strings.profile.ofCount, {
+                unlocked: achievements.filter((a) => a.unlocked).length,
+                total: achievements.length,
+              })}
             </Text>
           </View>
 
@@ -610,6 +677,7 @@ export default function ProfileScreen() {
                 key={item.id}
                 style={[
                   styles.achievementItem,
+                  { backgroundColor: colors.cardMuted, borderColor: colors.border },
                   !item.unlocked && styles.achievementItemLocked,
                 ]}
               >
@@ -617,14 +685,16 @@ export default function ProfileScreen() {
                   style={[
                     styles.achievementIconCircle,
                     {
-                      backgroundColor: item.unlocked ? `${item.color}20` : '#F0EEF5',
+                      backgroundColor: item.unlocked
+                        ? `${item.color}24`
+                        : colors.surface,
                     },
                   ]}
                 >
                   <Ionicons
                     name={item.icon as keyof typeof Ionicons.glyphMap}
                     size={22}
-                    color={item.unlocked ? item.color : '#9E9EB2'}
+                    color={item.unlocked ? item.color : colors.textMuted}
                   />
                 </View>
 
@@ -632,18 +702,21 @@ export default function ProfileScreen() {
                   <Text
                     style={[
                       styles.achievementTitle,
-                      !item.unlocked && styles.achievementTitleLocked,
+                      { color: colors.text },
+                      !item.unlocked && { color: colors.textSecondary },
                     ]}
                   >
                     {item.title}
                   </Text>
-                  <Text style={styles.achievementDesc}>{item.description}</Text>
+                  <Text style={[styles.achievementDesc, { color: colors.textSecondary }]}>
+                    {item.description}
+                  </Text>
                 </View>
 
                 {item.unlocked ? (
-                  <Ionicons name="checkmark-circle" size={20} color="#18A765" />
+                  <Ionicons name="checkmark-circle" size={20} color={colors.success} />
                 ) : (
-                  <Ionicons name="lock-closed-outline" size={18} color="#AAA8BA" />
+                  <Ionicons name="lock-closed-outline" size={18} color={colors.textMuted} />
                 )}
               </View>
             ))}
@@ -651,109 +724,205 @@ export default function ProfileScreen() {
         </View>
 
         {/* Daily Goal Setting */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Дневная цель</Text>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {strings.profile.dailyGoal}
+          </Text>
           <View style={styles.goalRow}>
             <View style={styles.goalInfo}>
-              <Text style={styles.goalCountText}>{profile.dailyGoal} задач</Text>
-              <Text style={styles.goalSubText}>Рекомендуемый план на каждый день</Text>
+              <Text style={[styles.goalCountText, { color: colors.accent }]}>
+                {formatTemplate(strings.profile.tasksCount, { count: profile.dailyGoal })}
+              </Text>
+              <Text style={[styles.goalSubText, { color: colors.textSecondary }]}>
+                {strings.profile.goalPlanSub}
+              </Text>
             </View>
 
             <View style={styles.goalControls}>
               <Pressable
                 onPress={() => handleAdjustGoal(-1)}
-                style={styles.goalBtn}
+                style={[styles.goalBtn, { backgroundColor: colors.accentSoft }]}
                 accessibilityRole="button"
-                accessibilityLabel="Уменьшить дневную цель"
+                accessibilityLabel="-1"
                 disabled={isProfileLoading || isSavingProfile}
               >
-                <Ionicons name="remove" size={20} color="#6C5DD3" />
+                <Ionicons name="remove" size={20} color={colors.accent} />
               </Pressable>
 
               <Pressable
                 onPress={() => handleAdjustGoal(1)}
-                style={styles.goalBtn}
+                style={[styles.goalBtn, { backgroundColor: colors.accentSoft }]}
                 accessibilityRole="button"
-                accessibilityLabel="Увеличить дневную цель"
+                accessibilityLabel="+1"
                 disabled={isProfileLoading || isSavingProfile}
               >
-                <Ionicons name="add" size={20} color="#6C5DD3" />
+                <Ionicons name="add" size={20} color={colors.accent} />
               </Pressable>
             </View>
           </View>
         </View>
 
-        {/* Settings & Preferences */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Настройки</Text>
+        {/* Settings & Preferences (Theme, Language, Notifications, Sounds) */}
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {strings.profile.settings}
+          </Text>
 
-          <View style={styles.settingRow}>
+          {/* Theme Mode Selector */}
+          <View style={[styles.themeBlock, { borderBottomColor: colors.borderSubtle }]}>
             <View style={styles.settingLeft}>
-              <Ionicons name="notifications-outline" size={22} color="#6C5DD3" />
-              <View>
-                <Text style={styles.settingTitle}>Уведомления</Text>
-                <Text style={styles.settingSubtitle}>Напоминания о предстоящих задачах</Text>
+              <Ionicons name="color-palette-outline" size={22} color={colors.accent} />
+              <Text style={[styles.settingTitle, { color: colors.text }]}>
+                {strings.profile.appearance}
+              </Text>
+            </View>
+            <View style={[styles.themeSegmentWrap, { backgroundColor: colors.barTrack }]}>
+              {themeOptions.map((opt) => {
+                const selected = themeMode === opt.mode
+                return (
+                  <Pressable
+                    key={opt.mode}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setThemeMode(opt.mode)}
+                    style={[
+                      styles.themeSegmentBtn,
+                      selected && { backgroundColor: colors.card },
+                    ]}
+                  >
+                    <Ionicons
+                      name={opt.icon}
+                      size={15}
+                      color={selected ? colors.accent : colors.textSecondary}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.themeSegmentText,
+                        { color: selected ? colors.accent : colors.textSecondary },
+                        selected && { fontWeight: '700' },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+
+          {/* Language Picker Row */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsLanguageModalOpen(true)}
+            style={[styles.settingRow, { borderBottomColor: colors.borderSubtle }]}
+          >
+            <View style={styles.settingLeft}>
+              <Ionicons name="language-outline" size={22} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.settingTitle, { color: colors.text }]}>
+                  {strings.profile.languageLabel}
+                </Text>
+                <Text style={[styles.settingSubtitle, { color: colors.textSecondary }]}>
+                  {strings.profile.languageSub}
+                </Text>
+              </View>
+            </View>
+            <View style={[styles.langCurrentPill, { backgroundColor: colors.accentSoft }]}>
+              <Text style={styles.langFlag}>{languageOption.flag}</Text>
+              <Text style={[styles.langCurrentName, { color: colors.accent }]}>
+                {languageOption.nativeName}
+              </Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.accent} />
+            </View>
+          </Pressable>
+
+          <View style={[styles.settingRow, { borderBottomColor: colors.borderSubtle }]}>
+            <View style={styles.settingLeft}>
+              <Ionicons name="notifications-outline" size={22} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.settingTitle, { color: colors.text }]}>
+                  {strings.profile.notifications}
+                </Text>
+                <Text style={[styles.settingSubtitle, { color: colors.textSecondary }]}>
+                  {strings.profile.notificationsSub}
+                </Text>
               </View>
             </View>
             <Switch
               value={profile.notificationsEnabled}
               onValueChange={handleToggleNotifications}
               disabled={isProfileLoading || isSavingProfile}
-              trackColor={{ false: '#D4D2E3', true: '#B7ACF7' }}
-              thumbColor={profile.notificationsEnabled ? '#6C5DD3' : '#F4F3F9'}
+              trackColor={{ false: colors.switchTrackOff, true: colors.switchTrackOn }}
+              thumbColor={profile.notificationsEnabled ? colors.accent : colors.switchThumbOff}
             />
           </View>
 
           <View style={[styles.settingRow, { borderBottomWidth: 0 }]}>
             <View style={styles.settingLeft}>
-              <Ionicons name="volume-medium-outline" size={22} color="#6C5DD3" />
-              <View>
-                <Text style={styles.settingTitle}>Звуки и тактильный отклик</Text>
-                <Text style={styles.settingSubtitle}>Оповещения при завершении дел</Text>
+              <Ionicons name="volume-medium-outline" size={22} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.settingTitle, { color: colors.text }]}>
+                  {strings.profile.sounds}
+                </Text>
+                <Text style={[styles.settingSubtitle, { color: colors.textSecondary }]}>
+                  {strings.profile.soundsSub}
+                </Text>
               </View>
             </View>
             <Switch
               value={profile.soundsEnabled}
               onValueChange={handleToggleSounds}
               disabled={isProfileLoading || isSavingProfile}
-              trackColor={{ false: '#D4D2E3', true: '#B7ACF7' }}
-              thumbColor={profile.soundsEnabled ? '#6C5DD3' : '#F4F3F9'}
+              trackColor={{ false: colors.switchTrackOff, true: colors.switchTrackOn }}
+              thumbColor={profile.soundsEnabled ? colors.accent : colors.switchThumbOff}
             />
           </View>
         </View>
 
         {/* Data & About Section */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Данные и приложение</Text>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {strings.profile.dataAndApp}
+          </Text>
 
-          <Pressable onPress={handleClearCompleted} style={styles.actionRow}>
+          <Pressable
+            onPress={handleClearCompleted}
+            style={[styles.actionRow, { borderBottomColor: colors.borderSubtle }]}
+          >
             <View style={styles.settingLeft}>
-              <Ionicons name="checkmark-done-outline" size={22} color="#18A765" />
-              <Text style={styles.actionText}>Очистить выполненные задачи</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
-          </Pressable>
-
-          <Pressable onPress={handleResetAllTasks} style={styles.actionRow}>
-            <View style={styles.settingLeft}>
-              <Ionicons name="trash-outline" size={22} color="#E5484D" />
-              <Text style={[styles.actionText, { color: '#E5484D' }]}>
-                Сбросить все задачи
+              <Ionicons name="checkmark-done-outline" size={22} color={colors.success} />
+              <Text style={[styles.actionText, { color: colors.text }]}>
+                {strings.profile.clearCompleted}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
 
+          <Pressable
+            onPress={handleResetAllTasks}
+            style={[styles.actionRow, { borderBottomColor: colors.borderSubtle }]}
+          >
+            <View style={styles.settingLeft}>
+              <Ionicons name="trash-outline" size={22} color={colors.danger} />
+              <Text style={[styles.actionText, { color: colors.danger }]}>
+                {strings.profile.resetAll}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </Pressable>
 
           <Pressable
             onPress={() => setIsAboutModalOpen(true)}
-            style={styles.actionRow}
+            style={[styles.actionRow, { borderBottomColor: colors.borderSubtle }]}
           >
             <View style={styles.settingLeft}>
-              <Ionicons name="information-circle-outline" size={22} color="#6C5DD3" />
-              <Text style={styles.actionText}>О приложении Do-Daily</Text>
+              <Ionicons name="information-circle-outline" size={22} color={colors.accent} />
+              <Text style={[styles.actionText, { color: colors.text }]}>
+                {strings.profile.aboutApp}
+              </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
 
           {user ? (
@@ -762,12 +931,17 @@ export default function ProfileScreen() {
               style={[styles.actionRow, { borderBottomWidth: 0 }]}
             >
               <View style={styles.settingLeft}>
-                <Ionicons name="log-out-outline" size={22} color="#E5484D" />
-                <Text style={[styles.actionText, { color: '#E5484D' }]}>
-                  Выйти из аккаунта ({user.email})
+                <Ionicons name="log-out-outline" size={22} color={colors.danger} />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.actionText, { color: colors.danger, flex: 1 }]}
+                >
+                  {formatTemplate(strings.profile.signOutWithEmail, {
+                    email: user.email ?? '',
+                  })}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </Pressable>
           ) : (
             <Pressable
@@ -775,12 +949,12 @@ export default function ProfileScreen() {
               style={[styles.actionRow, { borderBottomWidth: 0 }]}
             >
               <View style={styles.settingLeft}>
-                <Ionicons name="cloud-upload-outline" size={22} color="#6C5DD3" />
-                <Text style={[styles.actionText, { color: '#6C5DD3' }]}>
-                  Войти / Синхронизация с облаком
+                <Ionicons name="cloud-upload-outline" size={22} color={colors.accent} />
+                <Text style={[styles.actionText, { color: colors.accent }]}>
+                  {strings.profile.signInCloud}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color="#9E9EB2" />
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </Pressable>
           )}
         </View>
@@ -796,20 +970,27 @@ export default function ProfileScreen() {
           setIsEditModalOpen(false)
         }}
       >
-        <KeyboardAvoidingView behavior="padding" style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}
+        >
+          <View style={[styles.modalContent, { backgroundColor: colors.modalBg }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Редактировать профиль</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {strings.profile.editModalTitle}
+              </Text>
               <View style={styles.modalHeaderActions}>
                 {keyboardHeight > 0 ? (
                   <Pressable
                     accessibilityRole="button"
                     hitSlop={8}
                     onPress={() => Keyboard.dismiss()}
-                    style={styles.hideKeyboardPill}
+                    style={[styles.hideKeyboardPill, { backgroundColor: colors.surface }]}
                   >
-                    <Ionicons name="chevron-down" size={14} color="#6C5DD3" />
-                    <Text style={styles.hideKeyboardText}>Скрыть</Text>
+                    <Ionicons name="chevron-down" size={14} color={colors.accent} />
+                    <Text style={[styles.hideKeyboardText, { color: colors.accent }]}>
+                      {strings.common.hideKeyboard}
+                    </Text>
                   </Pressable>
                 ) : null}
                 <Pressable
@@ -820,7 +1001,7 @@ export default function ProfileScreen() {
                   hitSlop={10}
                   disabled={isSavingProfile}
                 >
-                  <Ionicons name="close" size={24} color="#717382" />
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
                 </Pressable>
               </View>
             </View>
@@ -833,9 +1014,21 @@ export default function ProfileScreen() {
               style={styles.modalBody}
             >
               {/* Photo avatar selector */}
-              <Text style={styles.inputLabel}>Фото профиля</Text>
-              <View style={styles.photoPickerRow}>
-                <View style={styles.photoPreviewCircle}>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {strings.profile.photoLabel}
+              </Text>
+              <View
+                style={[
+                  styles.photoPickerRow,
+                  { backgroundColor: colors.cardMuted, borderColor: colors.border },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.photoPreviewCircle,
+                    { backgroundColor: colors.accentSoft, borderColor: colors.border },
+                  ]}
+                >
                   {draftAvatarPreview ? (
                     <Image
                       source={{ uri: draftAvatarPreview }}
@@ -851,10 +1044,10 @@ export default function ProfileScreen() {
                     accessibilityRole="button"
                     onPress={handlePickDraftAvatar}
                     disabled={isSavingProfile || isUpdatingAvatar}
-                    style={styles.photoPickBtn}
+                    style={[styles.photoPickBtn, { backgroundColor: colors.accent }]}
                   >
                     <Ionicons name="images-outline" size={16} color="#FFFFFF" />
-                    <Text style={styles.photoPickBtnText}>Выбрать из галереи</Text>
+                    <Text style={styles.photoPickBtnText}>{strings.profile.pickGallery}</Text>
                   </Pressable>
                   {draftAvatarPreview ? (
                     <Pressable
@@ -866,17 +1059,21 @@ export default function ProfileScreen() {
                         setPendingRemoveAvatar(true)
                       }}
                       disabled={isSavingProfile || isUpdatingAvatar}
-                      style={styles.photoRemoveBtn}
+                      style={[styles.photoRemoveBtn, { backgroundColor: colors.dangerBg }]}
                     >
-                      <Ionicons name="trash-outline" size={15} color="#D94B4B" />
-                      <Text style={styles.photoRemoveBtnText}>Убрать фото</Text>
+                      <Ionicons name="trash-outline" size={15} color={colors.danger} />
+                      <Text style={[styles.photoRemoveBtnText, { color: colors.danger }]}>
+                        {strings.profile.removePhoto}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
               </View>
 
               {/* Emoji avatar selector */}
-              <Text style={styles.inputLabel}>Или выберите иконку профиля</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {strings.profile.orEmoji}
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -893,7 +1090,14 @@ export default function ProfileScreen() {
                         setDraftEmoji(emoji)
                       }}
                       disabled={isSavingProfile}
-                      style={[styles.emojiPill, selected && styles.emojiPillSelected]}
+                      style={[
+                        styles.emojiPill,
+                        { backgroundColor: colors.cardMuted },
+                        selected && {
+                          borderColor: colors.accent,
+                          backgroundColor: colors.accentSoft,
+                        },
+                      ]}
                     >
                       <Text style={styles.emojiText}>{emoji}</Text>
                     </Pressable>
@@ -902,29 +1106,47 @@ export default function ProfileScreen() {
               </ScrollView>
 
               {/* Name input */}
-              <Text style={styles.inputLabel}>Ваше имя</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {strings.profile.yourName}
+              </Text>
               <TextInput
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.inputBorder,
+                    color: colors.text,
+                  },
+                ]}
                 value={draftName}
                 onChangeText={setDraftName}
                 editable={!isSavingProfile}
-                placeholder="Как вас зовут?"
-                placeholderTextColor="#A1A4B5"
+                placeholder={strings.profile.namePlaceholder}
+                placeholderTextColor={colors.textMuted}
                 returnKeyType="next"
                 submitBehavior="submit"
                 onSubmitEditing={() => emailInputRef.current?.focus()}
               />
 
               {/* Email input */}
-              <Text style={styles.inputLabel}>Email или логин</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {strings.profile.emailOrLogin}
+              </Text>
               <TextInput
                 ref={emailInputRef}
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.inputBorder,
+                    color: colors.text,
+                  },
+                ]}
                 value={draftEmail}
                 onChangeText={setDraftEmail}
                 editable={!isSavingProfile}
                 placeholder="example@mail.com"
-                placeholderTextColor="#A1A4B5"
+                placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 returnKeyType="next"
@@ -933,15 +1155,25 @@ export default function ProfileScreen() {
               />
 
               {/* Bio input */}
-              <Text style={styles.inputLabel}>Девиз / Цель</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                {strings.profile.bioLabel}
+              </Text>
               <TextInput
                 ref={bioInputRef}
-                style={[styles.textInput, styles.textArea]}
+                style={[
+                  styles.textInput,
+                  styles.textArea,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.inputBorder,
+                    color: colors.text,
+                  },
+                ]}
                 value={draftBio}
                 onChangeText={setDraftBio}
                 editable={!isSavingProfile}
-                placeholder="Напишите короткую мотивирующую фразу..."
-                placeholderTextColor="#A1A4B5"
+                placeholder={strings.profile.bioPlaceholder}
+                placeholderTextColor={colors.textMuted}
                 multiline
                 numberOfLines={3}
               />
@@ -954,24 +1186,101 @@ export default function ProfileScreen() {
                   Keyboard.dismiss()
                   setIsEditModalOpen(false)
                 }}
-                style={styles.cancelModalBtn}
+                style={[styles.cancelModalBtn, { backgroundColor: colors.surface }]}
                 disabled={isSavingProfile}
               >
-                <Text style={styles.cancelModalBtnText}>Отмена</Text>
+                <Text style={[styles.cancelModalBtnText, { color: colors.textSecondary }]}>
+                  {strings.common.cancel}
+                </Text>
               </Pressable>
 
               <Pressable
                 onPress={handleSaveProfile}
-                style={styles.saveModalBtn}
+                style={[styles.saveModalBtn, { backgroundColor: colors.accent }]}
                 disabled={isSavingProfile || isUpdatingAvatar}
               >
                 <Text style={styles.saveModalBtnText}>
-                  {isSavingProfile || isUpdatingAvatar ? 'Сохранение…' : 'Сохранить'}
+                  {isSavingProfile || isUpdatingAvatar
+                    ? strings.common.saving
+                    : strings.common.save}
                 </Text>
               </Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Language Picker Modal */}
+      <Modal
+        visible={isLanguageModalOpen}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setIsLanguageModalOpen(false)}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={strings.common.close}
+            onPress={() => setIsLanguageModalOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.modalContent, { backgroundColor: colors.modalBg }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {strings.profile.chooseLanguage}
+              </Text>
+              <Pressable onPress={() => setIsLanguageModalOpen(false)} hitSlop={10}>
+                <Ionicons name="close" size={24} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 420 }}
+              contentContainerStyle={styles.languageList}
+            >
+              {SUPPORTED_LANGUAGES.map((item) => {
+                const selected = item.code === languageOption.code
+                return (
+                  <Pressable
+                    key={item.code}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      setLanguage(item.code)
+                      setIsLanguageModalOpen(false)
+                    }}
+                    style={[
+                      styles.languageOptionRow,
+                      {
+                        backgroundColor: colors.cardMuted,
+                        borderColor: colors.border,
+                      },
+                      selected && {
+                        backgroundColor: colors.accentSoft,
+                        borderColor: colors.accent,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.languageOptionFlag}>{item.flag}</Text>
+                    <Text
+                      style={[
+                        styles.languageOptionName,
+                        { color: colors.text },
+                        selected && { color: colors.accent, fontWeight: '700' },
+                      ]}
+                    >
+                      {item.nativeName}
+                    </Text>
+                    {selected ? (
+                      <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
+                    ) : null}
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
 
       {/* About App Modal */}
@@ -981,25 +1290,26 @@ export default function ProfileScreen() {
         transparent={true}
         onRequestClose={() => setIsAboutModalOpen(false)}
       >
-        <View style={styles.aboutModalOverlay}>
-          <View style={styles.aboutModalContent}>
+        <View style={[styles.aboutModalOverlay, { backgroundColor: colors.modalOverlay }]}>
+          <View style={[styles.aboutModalContent, { backgroundColor: colors.modalBg }]}>
             <View style={styles.aboutCenter}>
-              <View style={styles.aboutAppIcon}>
+              <View style={[styles.aboutAppIcon, { backgroundColor: colors.accentSoft }]}>
                 <AppLogo size={60} />
               </View>
-              <Text style={styles.aboutAppName}>Do-Daily</Text>
-              <Text style={styles.aboutVersion}>Версия 1.0.0 (Expo SDK 58)</Text>
-              <Text style={styles.aboutDescription}>
-                Do-Daily — ваш личный помощник для ежедневных задач, формирования привычек и
-                достижения баланса между здоровьем, учёбой и личной жизнью.
+              <Text style={[styles.aboutAppName, { color: colors.text }]}>Do-Daily</Text>
+              <Text style={[styles.aboutVersion, { color: colors.textSecondary }]}>
+                {strings.profile.aboutVersion}
+              </Text>
+              <Text style={[styles.aboutDescription, { color: colors.textSecondary }]}>
+                {strings.profile.aboutDesc}
               </Text>
             </View>
 
             <Pressable
               onPress={() => setIsAboutModalOpen(false)}
-              style={styles.aboutCloseBtn}
+              style={[styles.aboutCloseBtn, { backgroundColor: colors.accent }]}
             >
-              <Text style={styles.aboutCloseBtnText}>Закрыть</Text>
+              <Text style={styles.aboutCloseBtnText}>{strings.common.close}</Text>
             </Pressable>
           </View>
         </View>
@@ -1592,5 +1902,66 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 15,
+  },
+  themeBlock: {
+    gap: 10,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+  },
+  themeSegmentWrap: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  themeSegmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+  },
+  themeSegmentText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  langCurrentPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  langFlag: {
+    fontSize: 15,
+  },
+  langCurrentName: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  languageList: {
+    gap: 8,
+    paddingBottom: 12,
+  },
+  languageOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  languageOptionFlag: {
+    fontSize: 20,
+  },
+  languageOptionName: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
   },
 })

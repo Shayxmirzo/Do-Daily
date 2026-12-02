@@ -11,8 +11,10 @@ import {
   Pressable,
 } from 'react-native'
 import { formatTaskClock, TaskCard } from '../../components/task-card'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useTasks } from '../../context/task-context'
 import { TASK_CATEGORY_COLORS as CATEGORY_COLORS } from '../../constants/categories'
+import { formatTemplate } from '../../i18n'
 import type { TaskStatus } from '../../types/task'
 import {
   getTasksForDate,
@@ -22,48 +24,6 @@ import {
   toLocalDateKey,
 } from '../../utils/task-schedule'
 import { router, type Href } from 'expo-router'
-
-const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-
-const MONTHS_RU = [
-  'Январь',
-  'Февраль',
-  'Март',
-  'Апрель',
-  'Май',
-  'Июнь',
-  'Июль',
-  'Август',
-  'Сентябрь',
-  'Октябрь',
-  'Ноябрь',
-  'Декабрь',
-]
-
-const WEEKDAYS_RU = [
-  'воскресенье',
-  'понедельник',
-  'вторник',
-  'среда',
-  'четверг',
-  'пятница',
-  'суббота',
-]
-
-const MONTHS_GENITIVE = [
-  'января',
-  'февраля',
-  'марта',
-  'апреля',
-  'мая',
-  'июня',
-  'июля',
-  'августа',
-  'сентября',
-  'октября',
-  'ноября',
-  'декабря',
-]
 
 function toDateKey(date: Date) {
   const year = date.getFullYear()
@@ -97,7 +57,7 @@ function buildCalendarDays(year: number, month: number) {
   return days
 }
 
-function formatTaskSchedule(startAt: string, endAt: string) {
+function formatTaskSchedule(startAt: string, endAt: string, locale: string) {
   const start = new Date(startAt)
   const end = new Date(endAt)
   const sameDay =
@@ -113,10 +73,11 @@ function formatTaskSchedule(startAt: string, endAt: string) {
     day: 'numeric',
     month: 'short',
   }
-  return `${start.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskClock(startAt)} – ${end.toLocaleDateString('ru-RU', dateOptions)}, ${formatTaskClock(endAt)}`
+  return `${start.toLocaleDateString(locale, dateOptions)}, ${formatTaskClock(startAt)} – ${end.toLocaleDateString(locale, dateOptions)}, ${formatTaskClock(endAt)}`
 }
 
 export default function CalendarScreen() {
+  const { colors, locale, strings } = useAppSettings()
   const {
     tasks,
     loading,
@@ -223,8 +184,8 @@ export default function CalendarScreen() {
         selectedKey !== toLocalDateKey(new Date(currentTime))
       ) {
         Alert.alert(
-          'Повторяющаяся задача',
-          'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+          strings.common.recurringTaskTitle,
+          strings.common.recurringTaskOnlyToday,
         )
         return
       }
@@ -232,12 +193,12 @@ export default function CalendarScreen() {
         await updateTask(id, { status })
       } catch (error) {
         Alert.alert(
-          'Не удалось обновить задачу',
-          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+          strings.common.updateTaskError,
+          error instanceof Error ? error.message : strings.common.storageError,
         )
       }
     },
-    [currentTime, selectedKey, tasks, updateTask],
+    [currentTime, selectedKey, strings.common, tasks, updateTask],
   )
 
   const handleEditTask = useCallback((id: string) => {
@@ -249,71 +210,75 @@ export default function CalendarScreen() {
 
   const handleDeleteTask = useCallback(
     (id: string) => {
-      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-        { text: 'Отмена', style: 'cancel' },
+      Alert.alert(strings.common.deleteTaskTitle, strings.common.deleteTaskMessage, [
+        { text: strings.common.cancel, style: 'cancel' },
         {
-          text: 'Удалить',
+          text: strings.common.delete,
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteTask(id)
             } catch (error) {
               Alert.alert(
-                'Не удалось удалить задачу',
+                strings.common.deleteTaskError,
                 error instanceof Error
                   ? error.message
-                  : 'Произошла ошибка хранилища.',
+                  : strings.common.storageError,
               )
             }
           },
         },
       ])
     },
-    [deleteTask],
+    [deleteTask, strings.common],
   )
 
-  const selectedDateLabel = `${WEEKDAYS_RU[selectedDate.getDay()]}, ${selectedDate.getDate()} ${MONTHS_GENITIVE[selectedDate.getMonth()]}`
+  const selectedDateLabel = selectedDate.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.backgroundAlt }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#7B6FE8']}
-            tintColor="#7B6FE8"
+            colors={[colors.accent]}
+            tintColor={colors.accent}
           />
         }
         contentContainerStyle={styles.scroll}
       >
-        <View style={styles.calCard}>
+        <View style={[styles.calCard, { backgroundColor: colors.card }]}>
           <View style={styles.calHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Предыдущий месяц"
+              accessibilityLabel={strings.common.previousMonth}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => changeMonth(-1)}
             >
-              <Ionicons name="chevron-back" size={20} color="#7B6FE8" />
+              <Ionicons name="chevron-back" size={20} color={colors.accent} />
             </TouchableOpacity>
-            <Text style={styles.calHeaderText}>
-              {MONTHS_RU[visibleMonth.month]} {visibleMonth.year}
+            <Text style={[styles.calHeaderText, { color: colors.text }]}>
+              {strings.months[visibleMonth.month]} {visibleMonth.year}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Следующий месяц"
+              accessibilityLabel={strings.common.nextMonth}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => changeMonth(1)}
             >
-              <Ionicons name="chevron-forward" size={20} color="#7B6FE8" />
+              <Ionicons name="chevron-forward" size={20} color={colors.accent} />
             </TouchableOpacity>
           </View>
 
           <View style={styles.daysRow}>
-            {DAYS_SHORT.map((day) => (
-              <Text key={day} style={styles.dayName}>
+            {strings.weekdaysShortMon.map((day) => (
+              <Text key={day} style={[styles.dayName, { color: colors.textMuted }]}>
                 {day}
               </Text>
             ))}
@@ -330,7 +295,7 @@ export default function CalendarScreen() {
                 <TouchableOpacity
                   key={key}
                   accessibilityRole="button"
-                  accessibilityLabel={item.date.toLocaleDateString('ru-RU')}
+                  accessibilityLabel={item.date.toLocaleDateString(locale)}
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => selectDate(item.date)}
                   style={styles.cell}
@@ -338,15 +303,16 @@ export default function CalendarScreen() {
                   <View
                     style={[
                       styles.dateCircle,
-                      isToday && !isSelected && styles.dateCircleToday,
-                      isSelected && styles.dateCircleSelected,
+                      isToday && !isSelected && { backgroundColor: colors.todayBg },
+                      isSelected && { backgroundColor: colors.accent },
                     ]}
                   >
                     <Text
                       style={[
                         styles.dateText,
-                        !item.currentMonth && styles.dateTextFaded,
-                        isToday && !isSelected && styles.dateTextToday,
+                        { color: colors.text },
+                        !item.currentMonth && { color: colors.textMuted, opacity: 0.45 },
+                        isToday && !isSelected && { color: colors.accent, fontWeight: '700' },
                         isSelected && styles.dateTextSelected,
                       ]}
                     >
@@ -358,7 +324,14 @@ export default function CalendarScreen() {
                     {taskColors.map((color) => (
                       <View
                         key={color}
-                        style={[styles.dot, { backgroundColor: isSelected ? 'rgba(255,255,255,0.75)' : color }]}
+                        style={[
+                          styles.dot,
+                          {
+                            backgroundColor: isSelected
+                              ? 'rgba(255,255,255,0.75)'
+                              : color,
+                          },
+                        ]}
                       />
                     ))}
                   </View>
@@ -368,20 +341,29 @@ export default function CalendarScreen() {
           </View>
         </View>
 
-        <Text style={styles.dayLabel}>{selectedDateLabel}</Text>
+        <Text style={[styles.dayLabel, { color: colors.text }]}>{selectedDateLabel}</Text>
 
         {storageError ? (
-          <Text style={styles.messageError}>
-            Не удалось загрузить задачи: {storageError}
+          <Text style={[styles.messageError, { color: colors.danger }]}>
+            {formatTemplate(strings.common.tasksLoadError, { error: storageError })}
           </Text>
         ) : null}
         {loading ? (
-          <Text style={styles.message}>Загрузка задач…</Text>
+          <Text style={[styles.message, { color: colors.textSecondary }]}>
+            {strings.common.loadingTasks}
+          </Text>
         ) : null}
         {!loading && !storageError && dayTasks.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="calendar-clear-outline" size={26} color="#B4AED0" />
-            <Text style={styles.emptyCardTitle}>На этот день задач нет</Text>
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="calendar-clear-outline" size={26} color={colors.textMuted} />
+            <Text style={[styles.emptyCardTitle, { color: colors.textSecondary }]}>
+              {strings.calendar.emptyDay}
+            </Text>
           </View>
         ) : null}
         {!storageError &&
@@ -389,7 +371,7 @@ export default function CalendarScreen() {
             <View key={task.id} style={styles.taskCardGap}>
               <TaskCard
                 task={task}
-                timeLabel={formatTaskSchedule(task.startAt, task.endAt)}
+                timeLabel={formatTaskSchedule(task.startAt, task.endAt, locale)}
                 onToggleStatus={handleUpdateStatus}
                 onEdit={handleEditTask}
                 onDelete={handleDeleteTask}
@@ -399,9 +381,9 @@ export default function CalendarScreen() {
       </ScrollView>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Добавить задачу"
+        accessibilityLabel={strings.common.addTaskA11y}
         onPress={() => router.push('/create-task' as Href)}
-        style={styles.addButton}
+        style={[styles.addButton, { backgroundColor: colors.accent }]}
       >
         <Ionicons name="add" size={34} color="#FFFFFF" />
       </Pressable>

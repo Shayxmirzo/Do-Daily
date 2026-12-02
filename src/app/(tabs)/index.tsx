@@ -16,33 +16,18 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppLogo } from '../../components/app-logo'
-import { TaskCard } from '../../components/task-card'
+import { formatTaskClock, TaskCard } from '../../components/task-card'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useAuth } from '../../context/auth-context'
 import { useTasks } from '../../context/task-context'
 import { useUserProfile } from '../../context/user-profile-context'
+import { formatLocalizedDaysCount, formatTemplate } from '../../i18n'
 import type { TaskStatus } from '../../types/task'
 import {
-  formatDaysCountRu,
   getDayStreakSummary,
   getTasksForDate,
   isRecurringTask,
 } from '../../utils/task-schedule'
-
-const DAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-const MONTHS_RU = [
-  'Январь',
-  'Февраль',
-  'Март',
-  'Апрель',
-  'Май',
-  'Июнь',
-  'Июль',
-  'Август',
-  'Сентябрь',
-  'Октябрь',
-  'Ноябрь',
-  'Декабрь',
-]
 
 function toDateKey(date: Date) {
   const year = date.getFullYear()
@@ -71,6 +56,7 @@ function getCalendarDays(year: number, month: number) {
 }
 
 function Index() {
+  const { colors, isDark, language, locale, strings } = useAppSettings()
   const [time, setTime] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState(() => new Date())
   const [datePickerVisible, setDatePickerVisible] = useState(false)
@@ -126,10 +112,11 @@ function Index() {
     return { total: selectedDayTasks.length, completed, overdue, remaining }
   }, [selectedDayTasks, time])
   const dayStreak = useMemo(
-    () => getDayStreakSummary(tasks, time),
-    [tasks, time],
+    () => getDayStreakSummary(tasks, time, strings.weekdaysShortSun),
+    [strings.weekdaysShortSun, tasks, time],
   )
   const hasActiveStreak = dayStreak.streak > 0
+  const streakDaysLabel = formatLocalizedDaysCount(dayStreak.streak, language)
 
   const openDatePicker = () => {
     setDraftDate(selectedDate)
@@ -166,8 +153,8 @@ function Index() {
         selectedDateKey !== toDateKey(time)
       ) {
         Alert.alert(
-          'Повторяющаяся задача',
-          'Отметить выполнение ежедневной задачи или привычки можно только за сегодняшний день.',
+          strings.common.recurringTaskTitle,
+          strings.common.recurringTaskOnlyToday,
         )
         return
       }
@@ -175,12 +162,12 @@ function Index() {
         await updateTask(id, { status })
       } catch (error) {
         Alert.alert(
-          'Не удалось обновить задачу',
-          error instanceof Error ? error.message : 'Произошла ошибка хранилища.',
+          strings.common.updateTaskError,
+          error instanceof Error ? error.message : strings.common.storageError,
         )
       }
     },
-    [selectedDateKey, tasks, time, updateTask],
+    [selectedDateKey, strings.common, tasks, time, updateTask],
   )
 
   const handleEditTask = useCallback((id: string) => {
@@ -192,60 +179,61 @@ function Index() {
 
   const handleDeleteTask = useCallback(
     (id: string) => {
-      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-        { text: 'Отмена', style: 'cancel' },
+      Alert.alert(strings.common.deleteTaskTitle, strings.common.deleteTaskMessage, [
+        { text: strings.common.cancel, style: 'cancel' },
         {
-          text: 'Удалить',
+          text: strings.common.delete,
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteTask(id)
             } catch (error) {
               Alert.alert(
-                'Не удалось удалить задачу',
+                strings.common.deleteTaskError,
                 error instanceof Error
                   ? error.message
-                  : 'Произошла ошибка хранилища.',
+                  : strings.common.storageError,
               )
             }
           },
         },
       ])
     },
-    [deleteTask],
+    [deleteTask, strings.common],
   )
 
   const stats = [
     {
-      label: 'Всего',
+      label: strings.home.total,
       value: dayStats.total,
       icon: 'apps-outline',
       colors: ['#7464E8', '#9B7CF6'],
     },
     {
-      label: 'Готово',
+      label: strings.home.completed,
       value: dayStats.completed,
       icon: 'checkmark-circle',
       colors: ['#16A878', '#54C99A'],
     },
     {
-      label: 'Осталось',
+      label: strings.home.remaining,
       value: dayStats.remaining,
       icon: 'time-outline',
       colors: ['#E38A32', '#F6B65B'],
     },
     {
-      label: 'Просрочено',
+      label: strings.home.overdue,
       value: dayStats.overdue,
       icon: 'alert-circle',
       colors: ['#D84D67', '#F17B82'],
     },
   ] as const
 
+  const fallbackName = strings.common.friendFallback
   const userGreeting = profileLoading
-    ? user?.user_metadata?.name || user?.email?.split('@')[0] || 'Друг'
-    : profile.name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'Друг'
-  const selectedDateLabel = selectedDate.toLocaleDateString('ru-RU', {
+    ? user?.user_metadata?.name || user?.email?.split('@')[0] || fallbackName
+    : profile.name || user?.user_metadata?.name || user?.email?.split('@')[0] || fallbackName
+  const selectedDateLabel = selectedDate.toLocaleDateString(locale, {
     day: 'numeric',
     month: 'long',
     weekday: 'long',
@@ -253,35 +241,47 @@ function Index() {
   const isSelectedToday = selectedDateKey === toDateKey(time)
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.statusBar} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#6C5DD3']}
-            tintColor="#6C5DD3"
+            colors={[colors.accent]}
+            tintColor={colors.accent}
           />
         }
         contentContainerStyle={styles.content}
       >
         <View style={styles.topBar}>
           <View style={styles.brand}>
-            <View style={styles.logoFrame}>
+            <View
+              style={[
+                styles.logoFrame,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
               <AppLogo size={40} />
             </View>
-            <Text style={styles.brandName}>Do-Daily</Text>
+            <Text style={[styles.brandName, { color: colors.text }]}>Do-Daily</Text>
           </View>
           <View style={styles.topRightActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Серия: ${formatDaysCountRu(dayStreak.streak)}. Открыть статистику`}
+              accessibilityLabel={`${strings.home.streakTitle}: ${streakDaysLabel}`}
               onPress={() => router.push('/(tabs)/statistic' as Href)}
               style={[
                 styles.topStreakPill,
-                hasActiveStreak && styles.topStreakPillActive,
+                {
+                  backgroundColor: isDark ? colors.card : '#FFF6EF',
+                  borderColor: isDark ? colors.border : '#F4E4D8',
+                },
+                hasActiveStreak && {
+                  backgroundColor: isDark ? '#3A2316' : '#FFF1E6',
+                  borderColor: isDark ? '#704124' : '#FFD3B5',
+                },
               ]}
             >
               <Ionicons
@@ -292,6 +292,7 @@ function Index() {
               <Text
                 style={[
                   styles.topStreakCount,
+                  { color: colors.textSecondary },
                   hasActiveStreak && styles.topStreakCountActive,
                 ]}
               >
@@ -300,9 +301,12 @@ function Index() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Открыть профиль"
+              accessibilityLabel={strings.tabs.profile}
               onPress={() => router.push('/(tabs)/profile' as Href)}
-              style={styles.topAvatarBtn}
+              style={[
+                styles.topAvatarBtn,
+                { backgroundColor: colors.accentSoft, borderColor: colors.border },
+              ]}
             >
               {profile.avatarUri || profile.avatarUrl ? (
                 <Image
@@ -318,20 +322,25 @@ function Index() {
         </View>
 
         <View style={styles.welcomeBlock}>
-          <Text style={styles.greeting}>Привет, {userGreeting}! 👋</Text>
-          <Text style={styles.subtitle}>
-            Давайте сделаем этот день продуктивным!
+          <Text style={[styles.greeting, { color: colors.text }]}>
+            {formatTemplate(strings.home.greeting, { name: userGreeting })} 👋
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            {strings.splash.tagline}
           </Text>
         </View>
 
         {/* Highlighted Day Streak Banner */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Серия активности: ${formatDaysCountRu(dayStreak.streak)}. Нажмите для статистики`}
+          accessibilityLabel={`${strings.home.streakTitle}: ${streakDaysLabel}`}
           onPress={() => router.push('/(tabs)/statistic' as Href)}
           style={[
             styles.streakCard,
-            !hasActiveStreak && styles.streakCardInactive,
+            !hasActiveStreak && [
+              styles.streakCardInactive,
+              isDark && { borderColor: '#4D3222' },
+            ],
           ]}
         >
           <LinearGradient
@@ -340,7 +349,9 @@ function Index() {
                 ? dayStreak.completedToday
                   ? ['#FF6422', '#FF8538', '#FFA54C']
                   : ['#DF6020', '#EE8434', '#F6A44C']
-                : ['#FFF6EE', '#FFECDB']
+                : isDark
+                  ? ['#2B1E18', '#221815']
+                  : ['#FFF6EE', '#FFECDB']
             }
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
@@ -350,7 +361,10 @@ function Index() {
               <View
                 style={[
                   styles.streakFlameBadge,
-                  !hasActiveStreak && styles.streakFlameBadgeInactive,
+                  !hasActiveStreak && [
+                    styles.streakFlameBadgeInactive,
+                    isDark && { backgroundColor: '#3D271E' },
+                  ],
                 ]}
               >
                 <Ionicons
@@ -364,30 +378,39 @@ function Index() {
                 <Text
                   style={[
                     styles.streakEyebrow,
-                    !hasActiveStreak && styles.streakEyebrowInactive,
+                    !hasActiveStreak && [
+                      styles.streakEyebrowInactive,
+                      isDark && { color: '#F09A6A' },
+                    ],
                   ]}
                 >
-                  Серия активности
+                  {strings.home.streakTitle}
                 </Text>
                 <Text
                   style={[
                     styles.streakHeadline,
-                    !hasActiveStreak && styles.streakHeadlineInactive,
+                    !hasActiveStreak && [
+                      styles.streakHeadlineInactive,
+                      isDark && { color: '#FCECE3' },
+                    ],
                   ]}
                 >
-                  {formatDaysCountRu(dayStreak.streak)} подряд
+                  {formatTemplate(strings.home.streakHeadline, { days: streakDaysLabel })}
                 </Text>
                 <Text
                   style={[
                     styles.streakSubcaption,
-                    !hasActiveStreak && styles.streakSubcaptionInactive,
+                    !hasActiveStreak && [
+                      styles.streakSubcaptionInactive,
+                      isDark && { color: '#D3AEA0' },
+                    ],
                   ]}
                 >
                   {dayStreak.completedToday
-                    ? 'Сегодняшний день засчитан ✨'
+                    ? strings.home.streakDoneToday
                     : hasActiveStreak
-                      ? 'Выполните 1 задачу сегодня, чтобы не потерять серию'
-                      : 'Выполните первую задачу сегодня и зажгите серию!'}
+                      ? strings.home.streakKeepGoing
+                      : strings.home.streakStart}
                 </Text>
               </View>
 
@@ -395,18 +418,24 @@ function Index() {
                 <View
                   style={[
                     styles.bestHabitPill,
-                    !hasActiveStreak && styles.bestHabitPillInactive,
+                    !hasActiveStreak && [
+                      styles.bestHabitPillInactive,
+                      isDark && { backgroundColor: 'rgba(255,255,255,0.08)' },
+                    ],
                   ]}
                 >
                   <Ionicons
                     name="trophy-outline"
                     size={13}
-                    color={hasActiveStreak ? '#FFFFFF' : '#C85A1D'}
+                    color={hasActiveStreak ? '#FFFFFF' : '#EE6B2B'}
                   />
                   <Text
                     style={[
                       styles.bestHabitText,
-                      !hasActiveStreak && styles.bestHabitTextInactive,
+                      !hasActiveStreak && [
+                        styles.bestHabitTextInactive,
+                        isDark && { color: '#F4AE82' },
+                      ],
                     ]}
                   >
                     {dayStreak.bestHabitStreak}
@@ -419,7 +448,10 @@ function Index() {
             <View
               style={[
                 styles.streakWeekRow,
-                !hasActiveStreak && styles.streakWeekRowInactive,
+                !hasActiveStreak && [
+                  styles.streakWeekRowInactive,
+                  isDark && { backgroundColor: 'rgba(255,255,255,0.05)' },
+                ],
               ]}
             >
               {dayStreak.recentDays.map((day) => {
@@ -429,11 +461,14 @@ function Index() {
                     <Text
                       style={[
                         styles.streakDayLabel,
-                        !hasActiveStreak && styles.streakDayLabelInactive,
+                        !hasActiveStreak && [
+                          styles.streakDayLabelInactive,
+                          isDark && { color: '#B89E92' },
+                        ],
                         day.isToday &&
                         (hasActiveStreak
                           ? styles.streakDayLabelToday
-                          : styles.streakDayLabelTodayInactive),
+                          : [styles.streakDayLabelTodayInactive, isDark && { color: '#FF8C52' }]),
                       ]}
                     >
                       {day.label}
@@ -449,7 +484,10 @@ function Index() {
                             ? hasActiveStreak
                               ? styles.streakDayCircleTodayPending
                               : styles.streakDayCircleTodayPendingLight
-                            : !hasActiveStreak && styles.streakDayCircleEmptyLight,
+                            : !hasActiveStreak && [
+                                styles.streakDayCircleEmptyLight,
+                                isDark && { backgroundColor: 'rgba(255,255,255,0.08)' },
+                              ],
                       ]}
                     >
                       {isDone ? (
@@ -462,7 +500,10 @@ function Index() {
                         <Text
                           style={[
                             styles.streakDayNumber,
-                            !hasActiveStreak && styles.streakDayNumberInactive,
+                            !hasActiveStreak && [
+                              styles.streakDayNumberInactive,
+                              isDark && { color: '#B89E92' },
+                            ],
                           ]}
                         >
                           {day.dayNumber}
@@ -478,7 +519,7 @@ function Index() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Выбрана дата ${selectedDateLabel}. Открыть выбор даты`}
+          accessibilityLabel={selectedDateLabel}
           onPress={openDatePicker}
           style={styles.dateCard}
         >
@@ -493,14 +534,11 @@ function Index() {
             </View>
             <View style={styles.dateInfo}>
               <Text style={styles.dateEyebrow}>
-                {isSelectedToday ? 'Сегодня' : 'Выбранная дата'}
+                {isSelectedToday ? strings.common.today : strings.home.selectedDate}
               </Text>
               <Text style={styles.dateTitle}>{selectedDateLabel}</Text>
               <Text style={styles.dateTime}>
-                {time.toLocaleTimeString('ru-RU', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                {formatTaskClock(time.toISOString())}
               </Text>
             </View>
             <Ionicons name="chevron-down" size={20} color="#FFFFFF" />
@@ -509,11 +547,13 @@ function Index() {
 
         <View style={styles.statsRow}>
           <View style={styles.statsHeader}>
-            <Text style={styles.statsTitle}>Задачи дня</Text>
-            <Text style={styles.statsSubtitle}>
+            <Text style={[styles.statsTitle, { color: colors.text }]}>
+              {strings.home.dayTasksTitle}
+            </Text>
+            <Text style={[styles.statsSubtitle, { color: colors.textSecondary }]}>
               {isSelectedToday
-                ? 'Сегодня'
-                : selectedDate.toLocaleDateString('ru-RU', {
+                ? strings.common.today
+                : selectedDate.toLocaleDateString(locale, {
                     day: 'numeric',
                     month: 'short',
                   })}
@@ -542,30 +582,52 @@ function Index() {
 
         <View style={styles.sectionHeader}>
           <View>
-            <Text style={styles.sectionTitle}>Мои задачи</Text>
-            <Text style={styles.sectionSubtitle}>{selectedDateLabel}</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {strings.home.myTasks}
+            </Text>
+            <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
+              {selectedDateLabel}
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/(tabs)/categories' as Href)}
             style={styles.allTasksButton}
           >
-            <Text style={styles.allTasksText}>Все</Text>
-            <Ionicons name="chevron-forward" size={16} color="#6C5DD3" />
+            <Text style={[styles.allTasksText, { color: colors.accent }]}>
+              {strings.home.allBtn}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.accent} />
           </Pressable>
         </View>
 
         {storageError ? (
-          <Text style={styles.errorMessage}>
-            Не удалось загрузить задачи: {storageError}
+          <Text
+            style={[
+              styles.errorMessage,
+              { color: colors.danger, backgroundColor: colors.dangerBg },
+            ]}
+          >
+            {formatTemplate(strings.common.tasksLoadError, { error: storageError })}
           </Text>
         ) : null}
-        {loading ? <Text style={styles.message}>Загрузка задач…</Text> : null}
+        {loading ? (
+          <Text style={[styles.message, { color: colors.textSecondary }]}>
+            {strings.common.loadingTasks}
+          </Text>
+        ) : null}
         {!loading && !storageError && selectedDayTasks.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>Пока нет задач на эту дату</Text>
-            <Text style={styles.emptyText}>
-              Нажмите «+», чтобы добавить задачу.
+          <View
+            style={[
+              styles.emptyState,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              {strings.home.emptyTitle}
+            </Text>
+            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+              {strings.home.emptySubtitle}
             </Text>
           </View>
         ) : null}
@@ -584,9 +646,9 @@ function Index() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Добавить задачу"
+        accessibilityLabel={strings.common.addTaskA11y}
         onPress={() => router.push('/create-task' as Href)}
-        style={styles.addButton}
+        style={[styles.addButton, { backgroundColor: colors.accent }]}
       >
         <Ionicons name="add" size={34} color="#FFFFFF" />
       </Pressable>
@@ -597,18 +659,18 @@ function Index() {
         transparent
         visible={datePickerVisible}
       >
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Закрыть выбор даты"
+            accessibilityLabel={strings.common.close}
             onPress={() => setDatePickerVisible(false)}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.datePickerSheet}>
+          <View style={[styles.datePickerSheet, { backgroundColor: colors.modalBg }]}>
             <View style={styles.pickerHeader}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Предыдущий месяц"
+                accessibilityLabel={strings.common.previousMonth}
                 hitSlop={10}
                 onPress={() =>
                   setDateMonth(
@@ -617,14 +679,14 @@ function Index() {
                   )
                 }
               >
-                <Ionicons name="chevron-back" size={20} color="#6C5DD3" />
+                <Ionicons name="chevron-back" size={20} color={colors.accent} />
               </Pressable>
-              <Text style={styles.pickerMonth}>
-                {MONTHS_RU[dateMonth.getMonth()]} {dateMonth.getFullYear()}
+              <Text style={[styles.pickerMonth, { color: colors.text }]}>
+                {strings.months[dateMonth.getMonth()]} {dateMonth.getFullYear()}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Следующий месяц"
+                accessibilityLabel={strings.common.nextMonth}
                 hitSlop={10}
                 onPress={() =>
                   setDateMonth(
@@ -633,21 +695,23 @@ function Index() {
                   )
                 }
               >
-                <Ionicons name="chevron-forward" size={20} color="#6C5DD3" />
+                <Ionicons name="chevron-forward" size={20} color={colors.accent} />
               </Pressable>
             </View>
 
             <Pressable
               accessibilityRole="button"
               onPress={selectToday}
-              style={styles.pickerTodayButton}
+              style={[styles.pickerTodayButton, { backgroundColor: colors.surface }]}
             >
-              <Text style={styles.pickerTodayText}>Выбрать сегодня</Text>
+              <Text style={[styles.pickerTodayText, { color: colors.accent }]}>
+                {strings.home.chooseToday}
+              </Text>
             </Pressable>
 
             <View style={styles.weekdaysRow}>
-              {DAYS_SHORT.map((day) => (
-                <Text key={day} style={styles.weekday}>
+              {strings.weekdaysShortMon.map((day) => (
+                <Text key={day} style={[styles.weekday, { color: colors.textMuted }]}>
                   {day}
                 </Text>
               ))}
@@ -660,7 +724,7 @@ function Index() {
                   <Pressable
                     key={toDateKey(date)}
                     accessibilityRole="button"
-                    accessibilityLabel={date.toLocaleDateString('ru-RU')}
+                    accessibilityLabel={date.toLocaleDateString(locale)}
                     accessibilityState={{ selected: isSelected }}
                     onPress={() => selectDate(date, currentMonth)}
                     style={styles.calendarCell}
@@ -683,7 +747,8 @@ function Index() {
                         <Text
                           style={[
                             styles.dateText,
-                            !currentMonth && styles.dateTextFaded,
+                            { color: colors.text },
+                            !currentMonth && { color: colors.textMuted, opacity: 0.45 },
                           ]}
                         >
                           {date.getDate()}
@@ -699,16 +764,18 @@ function Index() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setDatePickerVisible(false)}
-                style={styles.cancelButton}
+                style={[styles.cancelButton, { backgroundColor: colors.surface }]}
               >
-                <Text style={styles.cancelButtonText}>Отмена</Text>
+                <Text style={[styles.cancelButtonText, { color: colors.textSecondary }]}>
+                  {strings.common.cancel}
+                </Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 onPress={confirmDate}
-                style={[styles.confirmButton]}
+                style={[styles.confirmButton, { backgroundColor: colors.accent }]}
               >
-                <Text style={styles.confirmButtonText}>Выбрать дату</Text>
+                <Text style={styles.confirmButtonText}>{strings.home.confirm}</Text>
               </Pressable>
             </View>
           </View>

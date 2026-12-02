@@ -10,35 +10,39 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useTasks } from '../../context/task-context'
 import { TASK_CATEGORIES, TASK_CATEGORY_VALUES } from '../../constants/categories'
+import { formatTemplate } from '../../i18n'
 import type { TaskCategory } from '../../types/task'
 import { getDayStreakSummary } from '../../utils/task-schedule'
 
 type TimeFilter = 'day' | 'week' | 'month' | 'all'
 
-const filterOptions: { id: TimeFilter; label: string }[] = [
-  { id: 'day', label: 'Сегодня' },
-  { id: 'week', label: '7 дней' },
-  { id: 'month', label: '30 дней' },
-  { id: 'all', label: 'Всё время' },
-]
-
 const categoryConfig = Object.fromEntries(
   TASK_CATEGORIES.map((item) => [
     item.category,
-    { label: item.label, icon: item.icon, color: item.color, bg: item.background },
+    { icon: item.icon, color: item.color, bg: item.background },
   ]),
 ) as Record<
   TaskCategory,
-  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
+  { icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 >
 
-const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
-
 export default function StatisticScreen() {
+  const { colors, isDark, strings } = useAppSettings()
   const { tasks, loading } = useTasks()
   const [selectedFilter, setSelectedFilter] = useState<TimeFilter>('week')
+
+  const filterOptions: { id: TimeFilter; label: string }[] = useMemo(
+    () => [
+      { id: 'day', label: strings.statistics.filterDay },
+      { id: 'week', label: strings.statistics.filterWeek },
+      { id: 'month', label: strings.statistics.filterMonth },
+      { id: 'all', label: strings.statistics.filterAll },
+    ],
+    [strings.statistics],
+  )
 
   const now = useMemo(() => new Date(), [])
 
@@ -116,7 +120,7 @@ export default function StatisticScreen() {
       const isToday = i === 0
 
       days.push({
-        dayName: dayNames[dateObj.getDay()],
+        dayName: strings.weekdaysShortSun[dateObj.getDay()],
         dayNumber: dateObj.getDate(),
         total,
         completed,
@@ -124,7 +128,7 @@ export default function StatisticScreen() {
       })
     }
     return days
-  }, [tasks, now])
+  }, [tasks, now, strings.weekdaysShortSun])
 
   const maxChartCount = useMemo(() => {
     const max = Math.max(...weekChartData.map((d) => d.total), 1)
@@ -133,21 +137,21 @@ export default function StatisticScreen() {
 
   // Current streak (consecutive days with at least one completed task)
   const currentStreak = useMemo(
-    () => getDayStreakSummary(tasks, now).streak,
-    [tasks, now],
+    () => getDayStreakSummary(tasks, now, strings.weekdaysShortSun).streak,
+    [tasks, now, strings.weekdaysShortSun],
   )
 
   // Motivational message based on rate
   const motivationText = useMemo(() => {
-    if (totalCount === 0) return 'Создайте первую задачу, чтобы увидеть прогресс!'
-    if (completionRate >= 80) return 'Великолепная продуктивность! Так держать! 🔥'
-    if (completionRate >= 50) return 'Хороший прогресс, вы на верном пути! 🚀'
-    return 'Каждый шаг важен. Время завершить оставшиеся дела! 💪'
-  }, [completionRate, totalCount])
+    if (totalCount === 0) return strings.statistics.motivationEmpty
+    if (completionRate >= 80) return strings.statistics.motivationHigh
+    if (completionRate >= 50) return strings.statistics.motivationMedium
+    return strings.statistics.motivationLow
+  }, [completionRate, strings.statistics, totalCount])
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.statusBar} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -155,26 +159,49 @@ export default function StatisticScreen() {
         {/* Screen Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.headerTitle}>Статистика</Text>
-            <Text style={styles.headerSubtitle}>Анализ вашей продуктивности</Text>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>
+              {strings.statistics.title}
+            </Text>
+            <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
+              {strings.statistics.subtitle}
+            </Text>
           </View>
-          <View style={styles.streakBadge}>
+          <View
+            style={[
+              styles.streakBadge,
+              {
+                backgroundColor: colors.warningBg,
+                borderColor: isDark ? '#543A22' : '#FFE2CC',
+              },
+            ]}
+          >
             <Ionicons name="flame" size={18} color="#FF6B00" />
-            <Text style={styles.streakText}>{currentStreak} дн.</Text>
+            <Text style={styles.streakText}>
+              {currentStreak} {strings.statistics.daysSuffix}
+            </Text>
           </View>
         </View>
 
         {/* Time Filter Pills */}
-        <View style={styles.filterContainer}>
+        <View style={[styles.filterContainer, { backgroundColor: colors.barTrack }]}>
           {filterOptions.map((opt) => {
             const active = selectedFilter === opt.id
             return (
               <Pressable
                 key={opt.id}
                 onPress={() => setSelectedFilter(opt.id)}
-                style={[styles.filterPill, active && styles.filterPillActive]}
+                style={[
+                  styles.filterPill,
+                  active && [styles.filterPillActive, { backgroundColor: colors.card }],
+                ]}
               >
-                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    { color: colors.textSecondary },
+                    active && { color: colors.accent, fontWeight: '700' },
+                  ]}
+                >
                   {opt.label}
                 </Text>
               </Pressable>
@@ -186,7 +213,7 @@ export default function StatisticScreen() {
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
             <View style={styles.heroInfo}>
-              <Text style={styles.heroLabel}>Продуктивность</Text>
+              <Text style={styles.heroLabel}>{strings.statistics.productivity}</Text>
               <Text style={styles.heroRate}>{completionRate}%</Text>
               <Text style={styles.heroMotivation}>{motivationText}</Text>
             </View>
@@ -213,8 +240,10 @@ export default function StatisticScreen() {
 
           <View style={styles.heroBottomRow}>
             <Text style={styles.heroBottomText}>
-              Выполнено <Text style={styles.boldText}>{completedCount}</Text> из{' '}
-              <Text style={styles.boldText}>{totalCount}</Text> задач
+              {formatTemplate(strings.statistics.completedSummary, {
+                completed: completedCount,
+                total: totalCount,
+              })}
             </Text>
           </View>
         </View>
@@ -222,49 +251,61 @@ export default function StatisticScreen() {
         {/* 2x2 Key Metric Grid */}
         <View style={styles.grid}>
           {/* Total */}
-          <View style={styles.gridCard}>
-            <View style={[styles.iconCircle, { backgroundColor: '#F0ECFF' }]}>
-              <Ionicons name="layers-outline" size={22} color="#6C5DD3" />
+          <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.iconCircle, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="layers-outline" size={22} color={colors.accent} />
             </View>
-            <Text style={styles.gridValue}>{totalCount}</Text>
-            <Text style={styles.gridLabel}>Всего задач</Text>
+            <Text style={[styles.gridValue, { color: colors.text }]}>{totalCount}</Text>
+            <Text style={[styles.gridLabel, { color: colors.textSecondary }]}>
+              {strings.statistics.totalTasks}
+            </Text>
           </View>
 
           {/* Completed */}
-          <View style={styles.gridCard}>
-            <View style={[styles.iconCircle, { backgroundColor: '#E8F6EE' }]}>
-              <Ionicons name="checkmark-done-circle-outline" size={22} color="#18A765" />
+          <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.iconCircle, { backgroundColor: colors.successBg }]}>
+              <Ionicons name="checkmark-done-circle-outline" size={22} color={colors.success} />
             </View>
-            <Text style={[styles.gridValue, { color: '#18A765' }]}>{completedCount}</Text>
-            <Text style={styles.gridLabel}>Выполнено</Text>
+            <Text style={[styles.gridValue, { color: colors.success }]}>{completedCount}</Text>
+            <Text style={[styles.gridLabel, { color: colors.textSecondary }]}>
+              {strings.statistics.completedTasks}
+            </Text>
           </View>
 
           {/* In Progress */}
-          <View style={styles.gridCard}>
-            <View style={[styles.iconCircle, { backgroundColor: '#FFF3E5' }]}>
-              <Ionicons name="time-outline" size={22} color="#E78A20" />
+          <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.iconCircle, { backgroundColor: colors.warningBg }]}>
+              <Ionicons name="time-outline" size={22} color={colors.warning} />
             </View>
-            <Text style={[styles.gridValue, { color: '#E78A20' }]}>{pendingCount}</Text>
-            <Text style={styles.gridLabel}>В процессе</Text>
+            <Text style={[styles.gridValue, { color: colors.warning }]}>{pendingCount}</Text>
+            <Text style={[styles.gridLabel, { color: colors.textSecondary }]}>
+              {strings.statistics.inProgress}
+            </Text>
           </View>
 
           {/* Overdue */}
-          <View style={styles.gridCard}>
-            <View style={[styles.iconCircle, { backgroundColor: '#FEECEE' }]}>
-              <Ionicons name="alert-circle-outline" size={22} color="#E5484D" />
+          <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.iconCircle, { backgroundColor: colors.dangerBg }]}>
+              <Ionicons name="alert-circle-outline" size={22} color={colors.danger} />
             </View>
-            <Text style={[styles.gridValue, { color: '#E5484D' }]}>{overdueCount}</Text>
-            <Text style={styles.gridLabel}>Просрочено</Text>
+            <Text style={[styles.gridValue, { color: colors.danger }]}>{overdueCount}</Text>
+            <Text style={[styles.gridLabel, { color: colors.textSecondary }]}>
+              {strings.statistics.overdue}
+            </Text>
           </View>
         </View>
 
         {/* 7-Day Activity Chart */}
-        <View style={styles.sectionCard}>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Активность за 7 дней</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {strings.statistics.activity7Days}
+            </Text>
             <View style={styles.legendRow}>
-              <View style={[styles.legendDot, { backgroundColor: '#6C5DD3' }]} />
-              <Text style={styles.legendText}>Выполнено</Text>
+              <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
+              <Text style={[styles.legendText, { color: colors.textSecondary }]}>
+                {strings.statistics.doneLegend}
+              </Text>
             </View>
           </View>
 
@@ -275,32 +316,45 @@ export default function StatisticScreen() {
 
               return (
                 <View key={idx} style={styles.chartColumn}>
-                  <Text style={styles.chartCountLabel}>
+                  <Text style={[styles.chartCountLabel, { color: colors.accent }]}>
                     {day.completed > 0 ? day.completed : ''}
                   </Text>
-                  <View style={styles.chartBarTrack}>
-                    {/* Background bar (total planned) */}
+                  <View style={[styles.chartBarTrack, { backgroundColor: colors.barTrack }]}>
                     <View
                       style={[
                         styles.chartBarTotal,
-                        { height: `${Math.min(backgroundBarPct, 100)}%` },
+                        {
+                          height: `${Math.min(backgroundBarPct, 100)}%`,
+                          backgroundColor: colors.barTotal,
+                        },
                       ]}
                     />
-                    {/* Foreground bar (completed) */}
                     <View
                       style={[
                         styles.chartBarCompleted,
                         {
                           height: `${Math.min(barHeightPct, 100)}%`,
-                          backgroundColor: day.isToday ? '#6C5DD3' : '#8E7FE8',
+                          backgroundColor: day.isToday ? colors.accent : '#8E7FE8',
                         },
                       ]}
                     />
                   </View>
-                  <Text style={[styles.chartDayName, day.isToday && styles.chartDayToday]}>
+                  <Text
+                    style={[
+                      styles.chartDayName,
+                      { color: colors.textSecondary },
+                      day.isToday && { color: colors.accent, fontWeight: '800' },
+                    ]}
+                  >
                     {day.dayName}
                   </Text>
-                  <Text style={[styles.chartDayNumber, day.isToday && styles.chartDayNumberToday]}>
+                  <Text
+                    style={[
+                      styles.chartDayNumber,
+                      { color: colors.textMuted },
+                      day.isToday && { color: colors.accent, fontWeight: '700' },
+                    ]}
+                  >
                     {day.dayNumber}
                   </Text>
                 </View>
@@ -310,8 +364,10 @@ export default function StatisticScreen() {
         </View>
 
         {/* Category Breakdown */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Распределение по сферам</Text>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {strings.statistics.byCategory}
+          </Text>
           <View style={styles.categoryList}>
             {categoryStats.map(({ category, total, completed, percent }) => {
               const conf = categoryConfig[category]
@@ -319,17 +375,27 @@ export default function StatisticScreen() {
                 <View key={category} style={styles.categoryRow}>
                   <View style={styles.categoryHeader}>
                     <View style={styles.categoryLeft}>
-                      <View style={[styles.categoryIconWrap, { backgroundColor: conf.bg }]}>
+                      <View
+                        style={[
+                          styles.categoryIconWrap,
+                          { backgroundColor: isDark ? `${conf.color}26` : conf.bg },
+                        ]}
+                      >
                         <Ionicons name={conf.icon} size={18} color={conf.color} />
                       </View>
-                      <Text style={styles.categoryLabel}>{conf.label}</Text>
+                      <Text style={[styles.categoryLabel, { color: colors.text }]}>
+                        {strings.categories[category]}
+                      </Text>
                     </View>
-                    <Text style={styles.categoryRatio}>
-                      {completed} / {total} <Text style={styles.categoryPercent}>({percent}%)</Text>
+                    <Text style={[styles.categoryRatio, { color: colors.textSecondary }]}>
+                      {completed} / {total}{' '}
+                      <Text style={[styles.categoryPercent, { color: colors.text }]}>
+                        ({percent}%)
+                      </Text>
                     </Text>
                   </View>
 
-                  <View style={styles.categoryBarTrack}>
+                  <View style={[styles.categoryBarTrack, { backgroundColor: colors.barTrack }]}>
                     <View
                       style={[
                         styles.categoryBarFill,
@@ -348,17 +414,19 @@ export default function StatisticScreen() {
 
         {/* Empty State Banner if no tasks exist */}
         {!loading && tasks.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="sparkles-outline" size={36} color="#6C5DD3" />
-            <Text style={styles.emptyTitle}>Статистика формируется</Text>
-            <Text style={styles.emptySubtitle}>
-              Добавьте задачи на сегодня, чтобы отслеживать продуктивность и ставить рекорды!
+          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Ionicons name="sparkles-outline" size={36} color={colors.accent} />
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              {strings.statistics.emptyTitle}
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+              {strings.statistics.emptySubtitle}
             </Text>
             <Pressable
               onPress={() => router.push('/create-task' as Href)}
-              style={styles.emptyButton}
+              style={[styles.emptyButton, { backgroundColor: colors.accent }]}
             >
-              <Text style={styles.emptyButtonText}>Создать задачу</Text>
+              <Text style={styles.emptyButtonText}>{strings.statistics.createTaskBtn}</Text>
             </Pressable>
           </View>
         ) : null}

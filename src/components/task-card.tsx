@@ -1,22 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import {
-  TASK_CATEGORIES,
-  TASK_SCHEDULE_LABELS,
-} from '../constants/categories'
+import { TASK_CATEGORIES } from '../constants/categories'
+import { useAppSettings } from '../context/app-settings-context'
 import type { Task, TaskCategory, TaskPriority, TaskStatus } from '../types/task'
 
-const PRIORITY_LABELS: Record<TaskPriority, string> = {
-  low: 'Низкий',
-  medium: 'Средний',
-  high: 'Высокий',
-}
-
-const PRIORITY_STYLES: Record<
-  TaskPriority,
-  { color: string; background: string }
-> = {
+const PRIORITY_COLORS: Record<TaskPriority, { color: string; background: string }> = {
   low: { color: '#159A5E', background: '#E7F6EE' },
   medium: { color: '#C67D10', background: '#FFF3DA' },
   high: { color: '#D64545', background: '#FDECEC' },
@@ -26,7 +15,6 @@ const CATEGORY_META = Object.fromEntries(
   TASK_CATEGORIES.map((item) => [
     item.category,
     {
-      label: item.label,
       color: item.color,
       background: item.background,
       icon: item.icon,
@@ -35,7 +23,6 @@ const CATEGORY_META = Object.fromEntries(
 ) as Record<
   TaskCategory,
   {
-    label: string
     color: string
     background: string
     icon: (typeof TASK_CATEGORIES)[number]['icon']
@@ -70,28 +57,45 @@ export const TaskCard = memo(function TaskCard({
   onEdit,
   onDelete,
 }: TaskCardProps) {
+  const { colors, isDark, strings } = useAppSettings()
   const isCompleted = task.status === 'completed'
   const nextStatus: TaskStatus = isCompleted ? 'pending' : 'completed'
   const categoryMeta = CATEGORY_META[task.category]
-  const priorityStyle = PRIORITY_STYLES[task.priority]
+  const priorityStyle = PRIORITY_COLORS[task.priority]
   const resolvedTime = timeLabel ?? formatTaskClock(task.startAt)
+
+  const badgeInactiveBg = isDark ? colors.cardMuted : '#EFEFF5'
+  const getTintedBg = (lightBg: string, hexColor: string) =>
+    isDark ? `${hexColor}26` : lightBg
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Задача ${task.title}`}
+      accessibilityLabel={task.title}
       onPress={() => onEdit(task.id)}
       style={({ pressed }) => [
         styles.card,
-        isCompleted && styles.cardCompleted,
-        pressed && styles.cardPressed,
+        {
+          backgroundColor: isCompleted ? colors.cardCompleted : colors.card,
+          borderColor: colors.border,
+        },
+        pressed && {
+          backgroundColor: isDark ? colors.cardMuted : '#FAF8FF',
+          borderColor: isDark ? colors.accent : '#DCD5F7',
+        },
       ]}
     >
       {/* Left accent bar + category badge */}
       <View
         style={[
           styles.accentBar,
-          { backgroundColor: isCompleted ? '#D5D2E4' : categoryMeta.color },
+          {
+            backgroundColor: isCompleted
+              ? isDark
+                ? '#454166'
+                : '#D5D2E4'
+              : categoryMeta.color,
+          },
         ]}
       />
 
@@ -99,14 +103,16 @@ export const TaskCard = memo(function TaskCard({
         style={[
           styles.categoryIconWrap,
           {
-            backgroundColor: isCompleted ? '#EFEFF5' : categoryMeta.background,
+            backgroundColor: isCompleted
+              ? badgeInactiveBg
+              : getTintedBg(categoryMeta.background, categoryMeta.color),
           },
         ]}
       >
         <Ionicons
           name={categoryMeta.icon}
           size={20}
-          color={isCompleted ? '#ABA8BA' : categoryMeta.color}
+          color={isCompleted ? colors.textMuted : categoryMeta.color}
         />
       </View>
 
@@ -114,7 +120,11 @@ export const TaskCard = memo(function TaskCard({
       <View style={styles.body}>
         <Text
           numberOfLines={1}
-          style={[styles.title, isCompleted && styles.titleCompleted]}
+          style={[
+            styles.title,
+            { color: isCompleted ? colors.textMuted : colors.text },
+            isCompleted && styles.titleCompleted,
+          ]}
         >
           {task.title}
         </Text>
@@ -124,7 +134,9 @@ export const TaskCard = memo(function TaskCard({
             numberOfLines={2}
             style={[
               styles.description,
-              isCompleted && styles.descriptionCompleted,
+              {
+                color: isCompleted ? colors.textMuted : colors.textSecondary,
+              },
             ]}
           >
             {task.description}
@@ -132,9 +144,16 @@ export const TaskCard = memo(function TaskCard({
         ) : null}
 
         <View style={styles.metaRow}>
-          <View style={styles.timePill}>
-            <Ionicons name="time-outline" size={11} color="#7268A6" />
-            <Text style={styles.timeText}>{resolvedTime}</Text>
+          <View
+            style={[
+              styles.timePill,
+              { backgroundColor: isDark ? colors.surface : '#F4F1FD' },
+            ]}
+          >
+            <Ionicons name="time-outline" size={11} color={colors.accentText} />
+            <Text style={[styles.timeText, { color: colors.accentText }]}>
+              {resolvedTime}
+            </Text>
           </View>
 
           {showCategoryBadge ? (
@@ -143,18 +162,18 @@ export const TaskCard = memo(function TaskCard({
                 styles.badge,
                 {
                   backgroundColor: isCompleted
-                    ? '#EFEFF5'
-                    : categoryMeta.background,
+                    ? badgeInactiveBg
+                    : getTintedBg(categoryMeta.background, categoryMeta.color),
                 },
               ]}
             >
               <Text
                 style={[
                   styles.badgeText,
-                  { color: isCompleted ? '#908DA0' : categoryMeta.color },
+                  { color: isCompleted ? colors.textMuted : categoryMeta.color },
                 ]}
               >
-                {categoryMeta.label}
+                {strings.categories[task.category]}
               </Text>
             </View>
           ) : null}
@@ -164,8 +183,8 @@ export const TaskCard = memo(function TaskCard({
               styles.badge,
               {
                 backgroundColor: isCompleted
-                  ? '#EFEFF5'
-                  : priorityStyle.background,
+                  ? badgeInactiveBg
+                  : getTintedBg(priorityStyle.background, priorityStyle.color),
               },
             ]}
           >
@@ -174,7 +193,7 @@ export const TaskCard = memo(function TaskCard({
                 styles.priorityDot,
                 {
                   backgroundColor: isCompleted
-                    ? '#ABA8BA'
+                    ? colors.textMuted
                     : priorityStyle.color,
                 },
               ]}
@@ -182,10 +201,10 @@ export const TaskCard = memo(function TaskCard({
             <Text
               style={[
                 styles.badgeText,
-                { color: isCompleted ? '#908DA0' : priorityStyle.color },
+                { color: isCompleted ? colors.textMuted : priorityStyle.color },
               ]}
             >
-              {PRIORITY_LABELS[task.priority]}
+              {strings.priorities[task.priority]}
             </Text>
           </View>
 
@@ -195,7 +214,9 @@ export const TaskCard = memo(function TaskCard({
                 styles.badge,
                 {
                   backgroundColor:
-                    task.scheduleType === 'habit' ? '#FFF0E5' : '#EAF1FF',
+                    task.scheduleType === 'habit'
+                      ? getTintedBg('#FFF0E5', '#D95F26')
+                      : getTintedBg('#EAF1FF', '#2F6FED'),
                 },
               ]}
             >
@@ -217,9 +238,9 @@ export const TaskCard = memo(function TaskCard({
                   },
                 ]}
               >
-                {TASK_SCHEDULE_LABELS[task.scheduleType]}
+                {strings.schedule[task.scheduleType]}
                 {task.scheduleType === 'habit' && (task.streak ?? 0) > 0
-                  ? ` · ${task.streak} дн.`
+                  ? ` · ${task.streak} ${strings.statistics.daysSuffix}`
                   : ''}
               </Text>
             </View>
@@ -232,14 +253,17 @@ export const TaskCard = memo(function TaskCard({
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: isCompleted }}
-          accessibilityLabel={
-            isCompleted
-              ? `Вернуть задачу ${task.title} в активные`
-              : `Отметить задачу ${task.title} выполненной`
-          }
+          accessibilityLabel={task.title}
           onPress={() => onToggleStatus(task.id, nextStatus)}
           hitSlop={10}
-          style={[styles.checkBtn, isCompleted && styles.checkBtnDone]}
+          style={[
+            styles.checkBtn,
+            { borderColor: colors.accent, backgroundColor: colors.card },
+            isCompleted && {
+              backgroundColor: colors.accent,
+              borderColor: colors.accent,
+            },
+          ]}
         >
           {isCompleted ? (
             <Ionicons name="checkmark" size={15} color="#FFFFFF" />
@@ -249,21 +273,27 @@ export const TaskCard = memo(function TaskCard({
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Редактировать задачу ${task.title}`}
+            accessibilityLabel={task.title}
             onPress={() => onEdit(task.id)}
             hitSlop={8}
-            style={styles.actionIconBtn}
+            style={[
+              styles.actionIconBtn,
+              { backgroundColor: isDark ? colors.cardMuted : '#F5F4FA' },
+            ]}
           >
-            <Ionicons name="create-outline" size={15} color="#7B7599" />
+            <Ionicons name="create-outline" size={15} color={colors.textSecondary} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Удалить задачу ${task.title}`}
+            accessibilityLabel={task.title}
             onPress={() => onDelete(task.id)}
             hitSlop={8}
-            style={styles.actionIconBtn}
+            style={[
+              styles.actionIconBtn,
+              { backgroundColor: isDark ? colors.cardMuted : '#F5F4FA' },
+            ]}
           >
-            <Ionicons name="trash-outline" size={15} color="#C3BACF" />
+            <Ionicons name="trash-outline" size={15} color={colors.textMuted} />
           </Pressable>
         </View>
       </View>

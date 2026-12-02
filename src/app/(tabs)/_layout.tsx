@@ -1,11 +1,13 @@
 import { Redirect, Tabs, type Href } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { ActivityIndicator, View } from 'react-native'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useAuth } from '../../context/auth-context'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 function TabsLayout() {
   const { user, loading } = useAuth()
+  const { colors, strings } = useAppSettings()
   const insets = useSafeAreaInsets()
   if (loading) {
     return (
@@ -14,10 +16,10 @@ function TabsLayout() {
           flex: 1,
           justifyContent: 'center',
           alignItems: 'center',
-          backgroundColor: '#FAF9FE',
+          backgroundColor: colors.background,
         }}
       >
-        <ActivityIndicator size="large" color="#6C5DD3" />
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     )
   }
@@ -29,12 +31,12 @@ function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#6C5DD3',
-        tabBarInactiveTintColor: '#8E91A4',
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.tabInactive,
         tabBarStyle: {
-          backgroundColor: '#F0EFF5',
+          backgroundColor: colors.tabBar,
           borderTopWidth: 1,
-          borderTopColor: '#F0EFF5',
+          borderTopColor: colors.tabBarBorder,
           elevation: 10,
           shadowColor: '#000000',
           shadowOffset: { width: 0, height: -2 },
@@ -51,11 +53,11 @@ function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Главная',
+          title: strings.tabs.home,
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               size={24}
-              color={typeof color === 'number' ? '#8E91A4' : color ?? '#8E91A4'}
+              color={typeof color === 'number' ? colors.tabInactive : color ?? colors.tabInactive}
               name={focused ? 'home' : 'home-outline'}
             />
           ),
@@ -64,11 +66,11 @@ function TabsLayout() {
       <Tabs.Screen
         name="calender"
         options={{
-          title: 'Календарь',
+          title: strings.tabs.calendar,
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               size={24}
-              color={typeof color === 'number' ? '#8E91A4' : color ?? '#8E91A4'}
+              color={typeof color === 'number' ? colors.tabInactive : color ?? colors.tabInactive}
               name={focused ? 'calendar' : 'calendar-outline'}
             />
           ),
@@ -77,11 +79,11 @@ function TabsLayout() {
       <Tabs.Screen
         name="categories"
         options={{
-          title: 'Категории',
+          title: strings.tabs.tasks,
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               size={24}
-              color={typeof color === 'number' ? '#8E91A4' : color ?? '#8E91A4'}
+              color={typeof color === 'number' ? colors.tabInactive : color ?? colors.tabInactive}
               name={focused ? 'grid' : 'grid-outline'}
             />
           ),
@@ -90,11 +92,11 @@ function TabsLayout() {
       <Tabs.Screen
         name="statistic"
         options={{
-          title: 'Статистика',
+          title: strings.tabs.stats,
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               size={24}
-              color={typeof color === 'number' ? '#8E91A4' : color ?? '#8E91A4'}
+              color={typeof color === 'number' ? colors.tabInactive : color ?? colors.tabInactive}
               name={focused ? 'stats-chart' : 'stats-chart-outline'}
             />
           ),
@@ -103,11 +105,11 @@ function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Профиль',
+          title: strings.tabs.profile,
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               size={24}
-              color={typeof color === 'number' ? '#8E91A4' : color ?? '#8E91A4'}
+              color={typeof color === 'number' ? colors.tabInactive : color ?? colors.tabInactive}
               name={focused ? 'person' : 'person-outline'}
             />
           ),

@@ -2,8 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, type Href } from 'expo-router'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AppLogo } from '../components/app-logo'
+import { useAppSettings } from '../context/app-settings-context'
 import {
   Dimensions,
   FlatList,
@@ -30,50 +31,51 @@ interface OnboardingSlide {
   gradientColors: [string, string]
 }
 
-const slides: OnboardingSlide[] = [
-  {
-    id: '1',
-    badgeText: 'Твой новый ритм',
-    badgeIcon: 'sparkles',
-    title: 'Превращай планы в',
-    highlightWord: 'реальные победы',
-    subtitle:
-      'Организуй день без хаоса и спешки. Держи фокус на главном и завершай дела легко и с удовольствием.',
-    cardType: 'tasks',
-    gradientColors: ['#6C5DD3', '#8B7AE8'],
-  },
-  {
-    id: '2',
-    badgeText: 'Баланс жизни',
-    badgeIcon: 'infinite',
-    title: 'Гармония трёх',
-    highlightWord: 'главных сфер',
-    subtitle:
-      'Уделяй внимание здоровью, прокачивай навыки в учёбе и оставляй время для себя и отдыха без выгорания.',
-    cardType: 'balance',
-    gradientColors: ['#7A5AF8', '#613AE8'],
-  },
-  {
-    id: '3',
-    badgeText: 'Серии и триумфы',
-    badgeIcon: 'flame',
-    title: 'Празднуй каждый шаг',
-    highlightWord: 'и ставь рекорды',
-    subtitle:
-      'Зарабатывай опыт, открывай крутые достижения, веди серию продуктивных дней и гордись своим результатом.',
-    cardType: 'gamification',
-    gradientColors: ['#6C5DD3', '#9D4EDD'],
-  },
-]
-
 export default function OnboardingScreen() {
+  const { colors, isDark, strings } = useAppSettings()
   const [currentIndex, setCurrentIndex] = useState(0)
   const flatListRef = useRef<FlatList<OnboardingSlide>>(null)
+
+  const localizedSlides: OnboardingSlide[] = useMemo(
+    () => [
+      {
+        id: '1',
+        badgeText: strings.onboarding.slide1Badge,
+        badgeIcon: 'sparkles',
+        title: strings.onboarding.slide1Title,
+        highlightWord: strings.onboarding.slide1Highlight,
+        subtitle: strings.onboarding.slide1Sub,
+        cardType: 'tasks',
+        gradientColors: ['#6C5DD3', '#8B7AE8'],
+      },
+      {
+        id: '2',
+        badgeText: strings.onboarding.slide2Badge,
+        badgeIcon: 'infinite',
+        title: strings.onboarding.slide2Title,
+        highlightWord: strings.onboarding.slide2Highlight,
+        subtitle: strings.onboarding.slide2Sub,
+        cardType: 'balance',
+        gradientColors: ['#7A5AF8', '#613AE8'],
+      },
+      {
+        id: '3',
+        badgeText: strings.onboarding.slide3Badge,
+        badgeIcon: 'flame',
+        title: strings.onboarding.slide3Title,
+        highlightWord: strings.onboarding.slide3Highlight,
+        subtitle: strings.onboarding.slide3Sub,
+        cardType: 'gamification',
+        gradientColors: ['#6C5DD3', '#9D4EDD'],
+      },
+    ],
+    [strings.onboarding],
+  )
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetX = event.nativeEvent.contentOffset.x
     const index = Math.round(offsetX / SCREEN_WIDTH)
-    if (index !== currentIndex && index >= 0 && index < slides.length) {
+    if (index !== currentIndex && index >= 0 && index < localizedSlides.length) {
       setCurrentIndex(index)
     }
   }
@@ -88,7 +90,7 @@ export default function OnboardingScreen() {
   }
 
   const handleNext = () => {
-    if (currentIndex < slides.length - 1) {
+    if (currentIndex < localizedSlides.length - 1) {
       flatListRef.current?.scrollToIndex({
         index: currentIndex + 1,
         animated: true,
@@ -102,49 +104,84 @@ export default function OnboardingScreen() {
     if (type === 'tasks') {
       return (
         <View style={styles.artContainer}>
-          {/* Decorative Background Blob */}
-          <View style={[styles.glowBlob, { backgroundColor: '#E4DEFF' }]} />
+          <View
+            style={[
+              styles.glowBlob,
+              { backgroundColor: isDark ? '#2B2259' : '#E4DEFF' },
+            ]}
+          />
 
-          {/* Background Card */}
-          <View style={[styles.mockCard, styles.mockCardBack]}>
+          <View
+            style={[
+              styles.mockCard,
+              styles.mockCardBack,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.mockCardHeader}>
-              <View style={[styles.mockCardCircle, { backgroundColor: '#E8F6EE' }]}>
-                <Ionicons name="heart" size={14} color="#18A765" />
+              <View style={[styles.mockCardCircle, { backgroundColor: colors.successBg }]}>
+                <Ionicons name="heart" size={14} color={colors.success} />
               </View>
-              <Text style={styles.mockCardTitle}>Утренняя пробежка</Text>
+              <Text style={[styles.mockCardTitle, { color: colors.text }]}>
+                {strings.onboarding.mockDoneTitle}
+              </Text>
             </View>
-            <View style={styles.mockCardBadge}>
-              <Text style={styles.mockCardBadgeText}>Выполнено</Text>
+            <View style={[styles.mockCardBadge, { backgroundColor: colors.successBg }]}>
+              <Text style={[styles.mockCardBadgeText, { color: colors.success }]}>
+                {strings.onboarding.mockDoneBadge}
+              </Text>
             </View>
           </View>
 
-          {/* Foreground Hero Card */}
-          <View style={[styles.mockCard, styles.mockCardFront]}>
+          <View
+            style={[
+              styles.mockCard,
+              styles.mockCardFront,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.heroCardTop}>
-              <View style={[styles.mockCardCircle, { backgroundColor: '#F0ECFF' }]}>
-                <Ionicons name="book" size={18} color="#6C5DD3" />
+              <View style={[styles.mockCardCircle, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons name="book" size={18} color={colors.accent} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.heroCardHeading}>Подготовка к экзамену</Text>
-                <Text style={styles.heroCardSub}>14:00 - 15:30 · Учёба</Text>
+                <Text style={[styles.heroCardHeading, { color: colors.text }]}>
+                  {strings.onboarding.mockHeroTitle}
+                </Text>
+                <Text style={[styles.heroCardSub, { color: colors.textSecondary }]}>
+                  {strings.onboarding.mockHeroSub}
+                </Text>
               </View>
-              <View style={styles.checkIconWrap}>
+              <View style={[styles.checkIconWrap, { backgroundColor: colors.accent }]}>
                 <Ionicons name="checkmark" size={16} color="#FFFFFF" />
               </View>
             </View>
 
             <View style={styles.heroCardProgressWrap}>
-              <View style={styles.heroCardProgressBar}>
-                <View style={[styles.heroCardProgressFill, { width: '85%' }]} />
+              <View style={[styles.heroCardProgressBar, { backgroundColor: colors.barTrack }]}>
+                <View
+                  style={[
+                    styles.heroCardProgressFill,
+                    { width: '85%', backgroundColor: colors.accent },
+                  ]}
+                />
               </View>
-              <Text style={styles.heroCardProgressText}>Фокус 85% 🔥</Text>
+              <Text style={[styles.heroCardProgressText, { color: colors.accent }]}>
+                {strings.onboarding.mockFocus}
+              </Text>
             </View>
           </View>
 
-          {/* Floating Pill Tag */}
-          <View style={styles.floatingPill}>
-            <Ionicons name="alarm-outline" size={16} color="#6C5DD3" />
-            <Text style={styles.floatingPillText}>Напоминания вовремя</Text>
+          <View
+            style={[
+              styles.floatingPill,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="alarm-outline" size={16} color={colors.accent} />
+            <Text style={[styles.floatingPillText, { color: colors.text }]}>
+              {strings.onboarding.mockReminder}
+            </Text>
           </View>
         </View>
       )
@@ -153,57 +190,114 @@ export default function OnboardingScreen() {
     if (type === 'balance') {
       return (
         <View style={styles.artContainer}>
-          <View style={[styles.glowBlob, { backgroundColor: '#FFEBD9' }]} />
+          <View
+            style={[
+              styles.glowBlob,
+              { backgroundColor: isDark ? '#3D2B1F' : '#FFEBD9' },
+            ]}
+          />
 
-          {/* 3 Pillars Showcase */}
           <View style={styles.pillarsContainer}>
-            {/* Pillar 1: Health */}
-            <View style={[styles.pillarCard, { borderColor: '#B7EACD' }]}>
-              <View style={[styles.pillarIcon, { backgroundColor: '#E8F6EE' }]}>
-                <Ionicons name="heart" size={24} color="#18A765" />
+            <View
+              style={[
+                styles.pillarCard,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: isDark ? '#26533D' : '#B7EACD',
+                },
+              ]}
+            >
+              <View style={[styles.pillarIcon, { backgroundColor: colors.successBg }]}>
+                <Ionicons name="heart" size={24} color={colors.success} />
               </View>
-              <Text style={styles.pillarTitle}>Здоровье</Text>
-              <Text style={styles.pillarDesc}>Сон & Спорт</Text>
-              <View style={[styles.pillarBar, { backgroundColor: '#18A765' }]} />
+              <Text style={[styles.pillarTitle, { color: colors.text }]}>
+                {strings.categories.health}
+              </Text>
+              <Text style={[styles.pillarDesc, { color: colors.textSecondary }]}>
+                {strings.onboarding.pillarHealthDesc}
+              </Text>
+              <View style={[styles.pillarBar, { backgroundColor: colors.success }]} />
             </View>
 
-            {/* Pillar 2: Study (Center, highlighted) */}
-            <View style={[styles.pillarCard, styles.pillarCardCenter]}>
-              <View style={[styles.pillarIcon, { backgroundColor: '#F0ECFF' }]}>
-                <Ionicons name="school" size={26} color="#6C5DD3" />
+            <View
+              style={[
+                styles.pillarCard,
+                styles.pillarCardCenter,
+                { backgroundColor: colors.card, borderColor: colors.accent },
+              ]}
+            >
+              <View style={[styles.pillarIcon, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons name="school" size={26} color={colors.accent} />
               </View>
-              <Text style={[styles.pillarTitle, { color: '#6C5DD3' }]}>Учёба</Text>
-              <Text style={styles.pillarDesc}>Фокус & Рост</Text>
-              <View style={[styles.pillarBar, { backgroundColor: '#6C5DD3', width: '80%' }]} />
+              <Text style={[styles.pillarTitle, { color: colors.accent }]}>
+                {strings.categories.study}
+              </Text>
+              <Text style={[styles.pillarDesc, { color: colors.textSecondary }]}>
+                {strings.onboarding.pillarStudyDesc}
+              </Text>
+              <View style={[styles.pillarBar, { backgroundColor: colors.accent, width: '80%' }]} />
             </View>
 
-            {/* Pillar 3: Personal */}
-            <View style={[styles.pillarCard, { borderColor: '#FFE2CC' }]}>
-              <View style={[styles.pillarIcon, { backgroundColor: '#FFF3E5' }]}>
-                <Ionicons name="sparkles" size={24} color="#E78A20" />
+            <View
+              style={[
+                styles.pillarCard,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: isDark ? '#543A22' : '#FFE2CC',
+                },
+              ]}
+            >
+              <View style={[styles.pillarIcon, { backgroundColor: colors.warningBg }]}>
+                <Ionicons name="sparkles" size={24} color={colors.warning} />
               </View>
-              <Text style={styles.pillarTitle}>Личное</Text>
-              <Text style={styles.pillarDesc}>Хобби & Отдых</Text>
-              <View style={[styles.pillarBar, { backgroundColor: '#E78A20' }]} />
+              <Text style={[styles.pillarTitle, { color: colors.text }]}>
+                {strings.categories.personal}
+              </Text>
+              <Text style={[styles.pillarDesc, { color: colors.textSecondary }]}>
+                {strings.onboarding.pillarPersonalDesc}
+              </Text>
+              <View style={[styles.pillarBar, { backgroundColor: colors.warning }]} />
             </View>
           </View>
 
-          {/* Floating Balance Badge */}
-          <View style={[styles.floatingPill, { bottom: 10, alignSelf: 'center' }]}>
-            <Ionicons name="checkmark-done-circle" size={18} color="#18A765" />
-            <Text style={styles.floatingPillText}>100% баланс дня</Text>
+          <View
+            style={[
+              styles.floatingPill,
+              {
+                bottom: 10,
+                alignSelf: 'center',
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Ionicons name="checkmark-done-circle" size={18} color={colors.success} />
+            <Text style={[styles.floatingPillText, { color: colors.text }]}>
+              {strings.onboarding.pillarBalance}
+            </Text>
           </View>
         </View>
       )
     }
 
-    // Gamification & Streaks
     return (
       <View style={styles.artContainer}>
-        <View style={[styles.glowBlob, { backgroundColor: '#FFE4E8' }]} />
+        <View
+          style={[
+            styles.glowBlob,
+            { backgroundColor: isDark ? '#42202A' : '#FFE4E8' },
+          ]}
+        />
 
-        {/* Streak Main Card */}
-        <View style={styles.streakShowcaseCard}>
+        <View
+          style={[
+            styles.streakShowcaseCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: isDark ? '#5C3820' : '#FFE2CC',
+            },
+          ]}
+        >
           <LinearGradient
             colors={['#FF6B00', '#FF8E3C']}
             start={{ x: 0, y: 0 }}
@@ -214,62 +308,84 @@ export default function OnboardingScreen() {
           </LinearGradient>
 
           <View style={{ alignItems: 'center', gap: 4 }}>
-            <Text style={styles.streakDayCount}>7 ДНЕЙ</Text>
-            <Text style={styles.streakDaySubtitle}>Серия побед подряд 🔥</Text>
+            <Text style={[styles.streakDayCount, { color: colors.text }]}>
+              {strings.onboarding.streakDaysBadge}
+            </Text>
+            <Text style={[styles.streakDaySubtitle, { color: colors.textSecondary }]}>
+              {strings.onboarding.streakSubBadge}
+            </Text>
           </View>
 
           <View style={styles.streakXpRow}>
-            <View style={styles.streakXpBadge}>
+            <View style={[styles.streakXpBadge, { backgroundColor: colors.warningBg }]}>
               <Ionicons name="star" size={14} color="#FFD700" />
-              <Text style={styles.streakXpText}>+35 XP за задачу</Text>
+              <Text style={[styles.streakXpText, { color: colors.warning }]}>
+                {strings.onboarding.streakXp}
+              </Text>
             </View>
-            <View style={styles.streakLevelBadge}>
-              <Text style={styles.streakLevelText}>Уровень 3 🏆</Text>
+            <View style={[styles.streakLevelBadge, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[styles.streakLevelText, { color: colors.accent }]}>
+                {strings.onboarding.streakLevel}
+              </Text>
             </View>
           </View>
         </View>
 
-        {/* Floating Mini Badge */}
-        <View style={[styles.floatingPill, { top: 20, right: 15 }]}>
+        <View
+          style={[
+            styles.floatingPill,
+            {
+              top: 20,
+              right: 15,
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+            },
+          ]}
+        >
           <Ionicons name="trophy" size={16} color="#FF6B00" />
-          <Text style={styles.floatingPillText}>Мастер фокуса</Text>
+          <Text style={[styles.floatingPillText, { color: colors.text }]}>
+            {strings.onboarding.streakMaster}
+          </Text>
         </View>
       </View>
     )
   }
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
-      {/* Top Bar with Skip Button */}
       <View style={styles.topBar}>
         <View style={styles.brandRow}>
-          <View style={styles.brandLogo}>
+          <View style={[styles.brandLogo, { backgroundColor: colors.accentSoft }]}>
             <AppLogo size={30} />
           </View>
-          <Text style={styles.brandText}>Do-Daily</Text>
+          <Text style={[styles.brandText, { color: colors.text }]}>Do-Daily</Text>
         </View>
 
-        {currentIndex < slides.length - 1 ? (
+        {currentIndex < localizedSlides.length - 1 ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Пропустить знакомство"
+            accessibilityLabel={strings.onboarding.skip}
             onPress={handleFinish}
-            style={styles.skipBtn}
+            style={[styles.skipBtn, { backgroundColor: colors.surface }]}
             hitSlop={12}
           >
-            <Text style={styles.skipBtnText}>Пропустить</Text>
+            <Text style={[styles.skipBtnText, { color: colors.textSecondary }]}>
+              {strings.onboarding.skip}
+            </Text>
           </Pressable>
         ) : (
           <View style={{ width: 70 }} />
         )}
       </View>
 
-      {/* Horizontal Slides */}
       <FlatList
         ref={flatListRef}
-        data={slides}
+        data={localizedSlides}
         keyExtractor={(item) => item.id}
         horizontal
         pagingEnabled
@@ -279,67 +395,81 @@ export default function OnboardingScreen() {
         bounces={false}
         renderItem={({ item }) => (
           <View style={styles.slide}>
-            {/* Visual Illustration Area */}
             <View style={styles.illustrationWrap}>
               {renderCardIllustration(item.cardType)}
             </View>
 
-            {/* Slide Content */}
             <View style={styles.contentWrap}>
-              {/* Category Pill */}
-              <View style={styles.pillTag}>
-                <Ionicons name={item.badgeIcon} size={15} color="#6C5DD3" />
-                <Text style={styles.pillTagText}>{item.badgeText}</Text>
+              <View style={[styles.pillTag, { backgroundColor: colors.accentSoft }]}>
+                <Ionicons name={item.badgeIcon} size={15} color={colors.accent} />
+                <Text style={[styles.pillTagText, { color: colors.accent }]}>
+                  {item.badgeText}
+                </Text>
               </View>
 
-              {/* Title with Gradient Emphasis */}
-              <Text style={styles.slideTitle}>
-                {item.title}{'\n'}
-                <Text style={styles.slideTitleHighlight}>{item.highlightWord}</Text>
+              <Text style={[styles.slideTitle, { color: colors.text }]}>
+                {item.title}
+                {'\n'}
+                <Text style={[styles.slideTitleHighlight, { color: colors.accent }]}>
+                  {item.highlightWord}
+                </Text>
               </Text>
 
-              {/* Subtitle */}
-              <Text style={styles.slideSubtitle}>{item.subtitle}</Text>
+              <Text style={[styles.slideSubtitle, { color: colors.textSecondary }]}>
+                {item.subtitle}
+              </Text>
             </View>
           </View>
         )}
       />
 
-      {/* Bottom Navigation & Indicator */}
       <View style={styles.bottomBar}>
-        {/* Pagination Dots */}
         <View style={styles.paginationRow}>
-          {slides.map((_, idx) => {
+          {localizedSlides.map((_, idx) => {
             const active = idx === currentIndex
             return (
               <View
                 key={idx}
                 style={[
                   styles.dot,
-                  active ? styles.dotActive : styles.dotInactive,
+                  active
+                    ? [styles.dotActive, { backgroundColor: colors.accent }]
+                    : [
+                        styles.dotInactive,
+                        { backgroundColor: isDark ? '#322E4D' : '#DFDDE9' },
+                      ],
                 ]}
               />
             )
           })}
         </View>
 
-        {/* Action Button */}
         <Pressable
           accessibilityRole="button"
           onPress={handleNext}
           style={styles.actionBtnWrap}
         >
           <LinearGradient
-            colors={currentIndex === slides.length - 1 ? ['#6C5DD3', '#9D4EDD'] : ['#6C5DD3', '#7A68E8']}
+            colors={
+              currentIndex === localizedSlides.length - 1
+                ? ['#6C5DD3', '#9D4EDD']
+                : ['#6C5DD3', '#7A68E8']
+            }
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.actionBtn}
           >
             <Text style={styles.actionBtnText}>
-              {currentIndex === slides.length - 1 ? 'Начать путь к цели' : 'Продолжить'}
+              {currentIndex === localizedSlides.length - 1
+                ? strings.onboarding.start
+                : strings.onboarding.next}
             </Text>
             <Ionicons
-              name={currentIndex === slides.length - 1 ? 'rocket' : 'arrow-forward'}
+              name={
+                currentIndex === localizedSlides.length - 1
+                  ? 'rocket'
+                  : 'arrow-forward'
+              }
               size={20}
               color="#FFFFFF"
             />

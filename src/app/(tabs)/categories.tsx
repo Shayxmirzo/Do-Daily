@@ -15,10 +15,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTasks } from '@/context/task-context'
 import { TaskCard } from '../../components/task-card'
+import { useAppSettings } from '../../context/app-settings-context'
 import {
   TASK_CATEGORIES,
   TASK_SCHEDULE_TYPES,
 } from '../../constants/categories'
+import { formatTemplate } from '../../i18n'
 import type {
   TaskCategory,
   TaskPriority,
@@ -29,29 +31,6 @@ import type {
 type CategoryFilter = TaskCategory | 'all'
 type PriorityFilter = TaskPriority | 'all'
 type ScheduleFilter = TaskScheduleType | 'all'
-
-const scheduleTabs: { value: ScheduleFilter; label: string }[] = [
-  { value: 'all', label: 'Все' },
-  ...TASK_SCHEDULE_TYPES.map((item) => ({
-    value: item.value,
-    label: item.value === 'habit' ? 'Привычки' : item.shortLabel,
-  })),
-]
-
-const categoryFilters: { value: CategoryFilter; label: string }[] = [
-  { value: 'all', label: 'Все' },
-  ...TASK_CATEGORIES.map((item) => ({
-    value: item.category,
-    label: item.label,
-  })),
-]
-
-const priorityFilters: { value: PriorityFilter; label: string }[] = [
-  { value: 'all', label: 'Все' },
-  { value: 'low', label: 'Низкий' },
-  { value: 'medium', label: 'Средний' },
-  { value: 'high', label: 'Высокий' },
-]
 
 function FilterColumn<T extends string>({
   title,
@@ -64,9 +43,12 @@ function FilterColumn<T extends string>({
   selected: T
   onSelect: (value: T) => void
 }) {
+  const { colors } = useAppSettings()
   return (
     <View style={{ flex: 1, gap: 8 }}>
-      <Text style={styles.filterColTitle}>{title}</Text>
+      <Text style={[styles.filterColTitle, { color: colors.textSecondary }]}>
+        {title}
+      </Text>
       {options.map((option) => {
         const isSelected = selected === option.value
         return (
@@ -77,20 +59,28 @@ function FilterColumn<T extends string>({
             onPress={() => onSelect(option.value)}
             style={[
               styles.filterOption,
-              isSelected && styles.filterOptionSelected,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.inputBorder,
+              },
+              isSelected && {
+                borderColor: colors.accent,
+                backgroundColor: colors.accentSoft,
+              },
             ]}
           >
             <Text
               numberOfLines={1}
               style={[
                 styles.filterOptionText,
-                isSelected && styles.filterOptionTextSelected,
+                { color: colors.text },
+                isSelected && { fontWeight: '700', color: colors.accent },
               ]}
             >
               {option.label}
             </Text>
             {isSelected ? (
-              <Ionicons name="checkmark" size={16} color="#6C5DD3" />
+              <Ionicons name="checkmark" size={16} color={colors.accent} />
             ) : null}
           </Pressable>
         )
@@ -100,6 +90,7 @@ function FilterColumn<T extends string>({
 }
 
 function Categories() {
+  const { colors, strings } = useAppSettings()
   const [filtersVisible, setFiltersVisible] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all')
   const [selectedPriority, setSelectedPriority] = useState<PriorityFilter>('all')
@@ -107,6 +98,38 @@ function Categories() {
   const [refreshing, setRefreshing] = useState(false)
   const { tasks, loading, storageError, updateTask, deleteTask, refreshTasks } =
     useTasks()
+
+  const scheduleTabs: { value: ScheduleFilter; label: string }[] = useMemo(
+    () => [
+      { value: 'all', label: strings.common.all },
+      ...TASK_SCHEDULE_TYPES.map((item) => ({
+        value: item.value,
+        label: strings.scheduleShort[item.value],
+      })),
+    ],
+    [strings.common.all, strings.scheduleShort],
+  )
+
+  const categoryFilters: { value: CategoryFilter; label: string }[] = useMemo(
+    () => [
+      { value: 'all', label: strings.common.all },
+      ...TASK_CATEGORIES.map((item) => ({
+        value: item.category,
+        label: strings.categories[item.category],
+      })),
+    ],
+    [strings.categories, strings.common.all],
+  )
+
+  const priorityFilters: { value: PriorityFilter; label: string }[] = useMemo(
+    () => [
+      { value: 'all', label: strings.common.all },
+      { value: 'low', label: strings.priorities.low },
+      { value: 'medium', label: strings.priorities.medium },
+      { value: 'high', label: strings.priorities.high },
+    ],
+    [strings.common.all, strings.priorities],
+  )
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -138,14 +161,14 @@ function Categories() {
         await updateTask(id, { status })
       } catch (error) {
         Alert.alert(
-          'Не удалось обновить задачу',
+          strings.common.updateTaskError,
           error instanceof Error
             ? error.message
-            : 'Произошла ошибка хранилища.',
+            : strings.common.storageError,
         )
       }
     },
-    [updateTask],
+    [strings.common.storageError, strings.common.updateTaskError, updateTask],
   )
 
   const handleEditTask = useCallback((id: string) => {
@@ -157,64 +180,73 @@ function Categories() {
 
   const handleDeleteTask = useCallback(
     (id: string) => {
-      Alert.alert('Удалить задачу?', 'Это действие нельзя отменить.', [
-        { text: 'Отмена', style: 'cancel' },
+      Alert.alert(strings.common.deleteTaskTitle, strings.common.deleteTaskMessage, [
+        { text: strings.common.cancel, style: 'cancel' },
         {
-          text: 'Удалить',
+          text: strings.common.delete,
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteTask(id)
             } catch (error) {
               Alert.alert(
-                'Не удалось удалить задачу',
+                strings.common.deleteTaskError,
                 error instanceof Error
                   ? error.message
-                  : 'Произошла ошибка хранилища.',
+                  : strings.common.storageError,
               )
             }
           },
         },
       ])
     },
-    [deleteTask],
+    [deleteTask, strings.common],
   )
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.statusBar} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#6C5DD3']}
-            tintColor="#6C5DD3"
+            colors={[colors.accent]}
+            tintColor={colors.accent}
           />
         }
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>Задачи</Text>
-            <Text style={styles.subtitle}>
-              Показано {filteredTasks.length} из {tasks.length}
+            <Text style={[styles.title, { color: colors.text }]}>
+              {strings.tasksScreen.title}
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              {formatTemplate(strings.tasksScreen.showingCount, {
+                shown: filteredTasks.length,
+                total: tasks.length,
+              })}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Открыть фильтры задач"
+            accessibilityLabel={strings.tasksScreen.filtersTitle}
             onPress={() => setFiltersVisible(true)}
             style={[
               styles.filterBtn,
-              hasActiveModalFilters && styles.filterBtnActive,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              hasActiveModalFilters && {
+                backgroundColor: colors.accent,
+                borderColor: colors.accent,
+              },
             ]}
           >
             <Ionicons
               name="funnel-outline"
               size={20}
-              color={hasActiveModalFilters ? '#FFFFFF' : '#4E4A63'}
+              color={hasActiveModalFilters ? '#FFFFFF' : colors.textSecondary}
             />
           </Pressable>
         </View>
@@ -232,11 +264,19 @@ function Categories() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
                 onPress={() => setSelectedSchedule(tab.value)}
-                style={[styles.tabPill, isSelected && styles.tabPillSelected]}
+                style={[
+                  styles.tabPill,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  isSelected && {
+                    borderColor: colors.accent,
+                    backgroundColor: colors.accent,
+                  },
+                ]}
               >
                 <Text
                   style={[
                     styles.tabPillText,
+                    { color: colors.textSecondary },
                     isSelected && styles.tabPillTextSelected,
                   ]}
                 >
@@ -248,21 +288,35 @@ function Categories() {
         </ScrollView>
 
         {storageError ? (
-          <Text style={styles.errorText}>
-            Не удалось загрузить задачи: {storageError}
+          <Text
+            style={[
+              styles.errorText,
+              { color: colors.danger, backgroundColor: colors.dangerBg },
+            ]}
+          >
+            {formatTemplate(strings.common.tasksLoadError, { error: storageError })}
           </Text>
         ) : null}
 
         {loading ? (
-          <Text style={styles.loadingText}>Загрузка задач…</Text>
+          <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
+            {strings.common.loadingTasks}
+          </Text>
         ) : null}
 
         {!loading && !storageError && tasks.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="checkmark-done-outline" size={32} color="#B4AED0" />
-            <Text style={styles.emptyTitle}>Пока нет задач</Text>
-            <Text style={styles.emptySubtitle}>
-              Нажмите «+», чтобы добавить первую задачу
+          <View
+            style={[
+              styles.emptyBox,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="checkmark-done-outline" size={32} color={colors.textMuted} />
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              {strings.tasksScreen.emptyTitle}
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+              {strings.tasksScreen.emptySubtitle}
             </Text>
           </View>
         ) : null}
@@ -271,11 +325,18 @@ function Categories() {
         !storageError &&
         tasks.length > 0 &&
         filteredTasks.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="search-outline" size={30} color="#B4AED0" />
-            <Text style={styles.emptyTitle}>Нет задач по выбранным фильтрам</Text>
-            <Text style={styles.emptySubtitle}>
-              Измените категорию, режим или приоритет задачи
+          <View
+            style={[
+              styles.emptyBox,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="search-outline" size={30} color={colors.textMuted} />
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              {strings.tasksScreen.filteredEmptyTitle}
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+              {strings.tasksScreen.filteredEmptySubtitle}
             </Text>
           </View>
         ) : null}
@@ -299,16 +360,18 @@ function Categories() {
         transparent
         visible={filtersVisible}
       >
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.modalOverlay }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Закрыть фильтры"
+            accessibilityLabel={strings.common.close}
             onPress={() => setFiltersVisible(false)}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.modalBg }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Фильтры задач</Text>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {strings.tasksScreen.filtersTitle}
+              </Text>
               {hasActiveModalFilters ? (
                 <Pressable
                   accessibilityRole="button"
@@ -317,7 +380,9 @@ function Categories() {
                     setSelectedPriority('all')
                   }}
                 >
-                  <Text style={styles.resetText}>Сбросить</Text>
+                  <Text style={[styles.resetText, { color: colors.accent }]}>
+                    {strings.tasksScreen.reset}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -327,13 +392,13 @@ function Categories() {
             >
               <View style={{ flexDirection: 'row', gap: 14 }}>
                 <FilterColumn
-                  title="Категория"
+                  title={strings.tasksScreen.categoryCol}
                   options={categoryFilters}
                   selected={selectedCategory}
                   onSelect={setSelectedCategory}
                 />
                 <FilterColumn
-                  title="Приоритет"
+                  title={strings.tasksScreen.priorityCol}
                   options={priorityFilters}
                   selected={selectedPriority}
                   onSelect={setSelectedPriority}
@@ -343,9 +408,9 @@ function Categories() {
             <Pressable
               accessibilityRole="button"
               onPress={() => setFiltersVisible(false)}
-              style={styles.modalDoneBtn}
+              style={[styles.modalDoneBtn, { backgroundColor: colors.accent }]}
             >
-              <Text style={styles.modalDoneText}>Готово</Text>
+              <Text style={styles.modalDoneText}>{strings.common.done}</Text>
             </Pressable>
           </View>
         </View>
@@ -353,9 +418,9 @@ function Categories() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Добавить задачу"
+        accessibilityLabel={strings.common.addTaskA11y}
         onPress={() => router.push('/create-task' as Href)}
-        style={styles.addButton}
+        style={[styles.addButton, { backgroundColor: colors.accent }]}
       >
         <Ionicons name="add" size={34} color="#FFFFFF" />
       </Pressable>

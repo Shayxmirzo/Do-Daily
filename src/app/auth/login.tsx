@@ -17,10 +17,12 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { AppLogo } from '../../components/app-logo'
+import { useAppSettings } from '../../context/app-settings-context'
 import { useAuth } from '../../context/auth-context'
 
 export default function LoginScreen() {
   const { signIn } = useAuth()
+  const { colors, strings } = useAppSettings()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -29,7 +31,7 @@ export default function LoginScreen() {
   const handleSignIn = async () => {
     Keyboard.dismiss()
     if (!email.trim() || !password) {
-      Alert.alert('Заполните поля', 'Пожалуйста, укажите email и пароль.')
+      Alert.alert(strings.auth.fillFieldsTitle, strings.auth.fillFieldsMsg)
       return
     }
 
@@ -38,15 +40,15 @@ export default function LoginScreen() {
     setLoading(false)
 
     if (error) {
-      Alert.alert('Ошибка входа', error.message || 'Проверьте введённые данные.')
+      Alert.alert(strings.auth.loginErrorTitle, error.message || strings.auth.invalidCredentials)
     } else {
       router.replace('/(tabs)' as Href)
     }
   }
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView edges={['top', 'bottom']} style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.statusBar} />
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1 }}
@@ -59,24 +61,26 @@ export default function LoginScreen() {
         >
           {/* Header */}
           <View style={styles.header}>
-            <View style={styles.logoWrap}>
+            <View style={[styles.logoWrap, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
               <AppLogo size={52} />
             </View>
-            <Text style={styles.title}>С возвращением!</Text>
-            <Text style={styles.subtitle}>Войдите, чтобы синхронизировать ваши задачи</Text>
+            <Text style={[styles.title, { color: colors.text }]}>{strings.auth.loginTitle}</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              {strings.auth.loginSubtitle}
+            </Text>
           </View>
 
           {/* Form */}
           <View style={styles.form}>
             {/* Email Field */}
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Электронная почта</Text>
-              <View style={styles.inputContainer}>
-                <Ionicons name="mail-outline" size={20} color="#8E91A4" style={styles.inputIcon} />
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>{strings.auth.emailLabel}</Text>
+              <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
+                <Ionicons name="mail-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
                 <TextInput
-                  style={styles.textInput}
+                  style={[styles.textInput, { color: colors.text }]}
                   placeholder="name@example.com"
-                  placeholderTextColor="#A1A4B5"
+                  placeholderTextColor={colors.textMuted}
                   value={email}
                   onChangeText={setEmail}
                   autoCapitalize="none"
@@ -87,18 +91,18 @@ export default function LoginScreen() {
 
             {/* Password Field */}
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Пароль</Text>
-              <View style={styles.inputContainer}>
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>{strings.auth.passwordLabel}</Text>
+              <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
-                  color="#8E91A4"
+                  color={colors.textMuted}
                   style={styles.inputIcon}
                 />
                 <TextInput
-                  style={styles.textInput}
-                  placeholder="Ваш пароль"
-                  placeholderTextColor="#A1A4B5"
+                  style={[styles.textInput, { color: colors.text }]}
+                  placeholder={strings.auth.passwordPlaceholder}
+                  placeholderTextColor={colors.textMuted}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}
@@ -111,7 +115,7 @@ export default function LoginScreen() {
                   <Ionicons
                     name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={20}
-                    color="#8E91A4"
+                    color={colors.textMuted}
                   />
                 </Pressable>
               </View>
@@ -133,7 +137,7 @@ export default function LoginScreen() {
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <>
-                    <Text style={styles.loginBtnText}>Войти в аккаунт</Text>
+                    <Text style={styles.loginBtnText}>{strings.auth.signInBtn}</Text>
                     <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
                   </>
                 )}
@@ -143,9 +147,13 @@ export default function LoginScreen() {
 
           {/* Footer / Switch to Register */}
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Ещё нет аккаунта?</Text>
+            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+              {strings.auth.noAccount}
+            </Text>
             <Pressable onPress={() => router.push('/auth/register' as Href)}>
-              <Text style={styles.footerLink}>Зарегистрироваться</Text>
+              <Text style={[styles.footerLink, { color: colors.accent }]}>
+                {strings.auth.createAccountLink}
+              </Text>
             </Pressable>
           </View>
         </ScrollView>
